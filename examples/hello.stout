@@ -1,0 +1,1 @@
+main = fn () -> write_line(std_out, "Hello, world!");
