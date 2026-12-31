@@ -27,8 +27,9 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let mut stdin = io::stdin().lock();
     let mut stdout = io::stdout().lock();
-    if let Err(error) = interpreter::run(&source, &mut stdout).and_then(|()| {
+    if let Err(error) = interpreter::run(&source, &mut stdin, &mut stdout).and_then(|()| {
         stdout
             .flush()
             .map_err(|error| format!("failed to flush std_out: {error}"))

@@ -1,0 +1,5 @@
+main = fn () effects(read_stdin, write_stdout) -> {
+    write_line(std_out, "Enter your name:");
+    name = read_line(std_in);
+    write_line(std_out, "Hello, {name}!")
+};

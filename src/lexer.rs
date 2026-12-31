@@ -42,6 +42,8 @@ pub(crate) enum TokenKind {
     Arrow,
     LeftParen,
     RightParen,
+    LeftBrace,
+    RightBrace,
     Comma,
     Semicolon,
     End,
@@ -139,6 +141,8 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>, String> {
             }
             '(' => TokenKind::LeftParen,
             ')' => TokenKind::RightParen,
+            '{' => TokenKind::LeftBrace,
+            '}' => TokenKind::RightBrace,
             ',' => TokenKind::Comma,
             ';' => TokenKind::Semicolon,
             _ => return Err(format!("unexpected character '{ch}' at {}", lexer.span(start))),

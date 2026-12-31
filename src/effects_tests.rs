@@ -2,7 +2,7 @@ use crate::interpreter::run;
 
 fn rejected_without_output(source: &str, expected: &str) {
     let mut output = Vec::new();
-    let error = run(source, &mut output).unwrap_err();
+    let error = run(source, &mut std::io::empty(), &mut output).unwrap_err();
     assert!(error.contains(expected), "{error}");
     assert!(output.is_empty(), "program wrote output before rejection");
 }
@@ -10,7 +10,7 @@ fn rejected_without_output(source: &str, expected: &str) {
 #[test]
 fn pure_functions_need_no_effects() {
     let mut output = Vec::new();
-    run(r#"effects = "pure"; main = fn () effects() -> effects;"#, &mut output).unwrap();
+    run(r#"effects = "pure"; main = fn () effects() -> effects;"#, &mut std::io::empty(), &mut output).unwrap();
     assert!(output.is_empty());
 }
 
@@ -53,7 +53,7 @@ fn propagates_effects_through_aliases_and_returned_functions() {
         output = write_line;
     "#;
     let mut output = Vec::new();
-    run(source, &mut output).unwrap();
+    run(source, &mut std::io::empty(), &mut output).unwrap();
     assert_eq!(output, b"hello\n");
 }
 
@@ -69,5 +69,56 @@ fn rejects_invalid_effect_declarations() {
         (r#"main = fn () !{write_stdout} -> "x";"#, "unexpected character '!'"),
     ] {
         rejected_without_output(source, error);
+    }
+}
+
+#[test]
+fn checks_input_effects_and_local_closures_before_io() {
+    for (source, effect) in [
+        (
+            r#"main = fn () -> { name = read_line(std_in); name };"#,
+            "read_stdin",
+        ),
+        (
+            r#"main = fn () -> { read = read_line; read(std_in) };"#,
+            "read_stdin",
+        ),
+        (
+            r#"main = fn () effects(read_stdin) -> {
+                name = read_line(std_in);
+                write_line(std_out, "Hello, {name}!")
+            };"#,
+            "write_stdout",
+        ),
+        (
+            r#"main = fn () effects(read_stdin) -> {
+                write_line(std_out, "Enter your name:");
+                read_line(std_in)
+            };"#,
+            "write_stdout",
+        ),
+        (
+            r#"main = fn () -> {
+                read = read_line;
+                nested = fn () -> read(std_in);
+                "unused"
+            };"#,
+            "read_stdin",
+        ),
+        (
+            r#"main = fn () effects(read_stdin) -> {
+                read = fn () effects(read_stdin) -> read_line(std_in);
+                nested = fn () -> read();
+                "unused"
+            };"#,
+            "read_stdin",
+        ),
+    ] {
+        let mut stdin = std::io::Cursor::new(b"Ada\n");
+        let mut stdout = Vec::new();
+        let error = run(source, &mut stdin, &mut stdout).unwrap_err();
+        assert!(error.contains(&format!("effect '{effect}' is not declared")), "{error}");
+        assert_eq!(stdin.position(), 0, "input was consumed before rejection");
+        assert!(stdout.is_empty());
     }
 }

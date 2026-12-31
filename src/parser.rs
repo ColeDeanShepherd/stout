@@ -2,12 +2,14 @@ use crate::lexer::{self, Token, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Effect {
+    ReadStdin,
     WriteStdout,
 }
 
 impl Effect {
     pub(crate) fn name(self) -> &'static str {
         match self {
+            Effect::ReadStdin => "read_stdin",
             Effect::WriteStdout => "write_stdout",
         }
     }
@@ -17,8 +19,22 @@ impl Effect {
 pub(crate) enum Expr {
     Ident(String),
     String(String),
+    Interpolated(Vec<StringPart>),
     Function { effects: Vec<Effect>, body: Box<Expr> },
     Call(Box<Expr>, Vec<Expr>),
+    Block { statements: Vec<Statement>, result: Box<Expr> },
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum Statement {
+    Binding(String, Expr),
+    Expression(Expr),
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum StringPart {
+    Text(String),
+    Binding(String),
 }
 
 struct Parser {
@@ -76,7 +92,8 @@ impl Parser {
         let token = self.take();
         let mut expression = match token.kind {
             TokenKind::Ident(name) => Expr::Ident(name),
-            TokenKind::String(value) => Expr::String(value),
+            TokenKind::String(value) => parse_string(&value, token.span)?,
+            TokenKind::LeftBrace => self.block()?,
             TokenKind::Fn => {
                 self.expect(TokenKind::LeftParen)?;
                 self.expect(TokenKind::RightParen)?;
@@ -108,6 +125,32 @@ impl Parser {
         Ok(expression)
     }
 
+    fn block(&mut self) -> Result<Expr, String> {
+        let mut statements = Vec::new();
+        loop {
+            if matches!(self.current(), TokenKind::Ident(_))
+                && self.tokens.get(self.position + 1).is_some_and(|token| token.kind == TokenKind::Equals)
+            {
+                let TokenKind::Ident(name) = self.take().kind else { unreachable!() };
+                self.expect(TokenKind::Equals)?;
+                let value = self.expression()?;
+                self.expect(TokenKind::Semicolon)?;
+                statements.push(Statement::Binding(name, value));
+                continue;
+            }
+            let expression = self.expression()?;
+            if *self.current() == TokenKind::Semicolon {
+                self.take();
+                if *self.current() != TokenKind::RightBrace {
+                    statements.push(Statement::Expression(expression));
+                    continue;
+                }
+            }
+            self.expect(TokenKind::RightBrace)?;
+            return Ok(Expr::Block { statements, result: Box::new(expression) });
+        }
+    }
+
     fn effects(&mut self) -> Result<Vec<Effect>, String> {
         if !matches!(self.current(), TokenKind::Ident(name) if name == "effects") {
             return Ok(Vec::new());
@@ -119,6 +162,7 @@ impl Parser {
             loop {
                 let token = self.take();
                 let effect = match token.kind {
+                    TokenKind::Ident(name) if name == "read_stdin" => Effect::ReadStdin,
                     TokenKind::Ident(name) if name == "write_stdout" => Effect::WriteStdout,
                     TokenKind::Ident(name) => return Err(format!("unknown effect '{name}' at {}", token.span)),
                     kind => return Err(format!("expected effect name, found {kind:?} at {}", token.span)),
@@ -135,6 +179,57 @@ impl Parser {
         }
         self.expect(TokenKind::RightParen)?;
         Ok(effects)
+    }
+}
+
+fn parse_string(value: &str, span: lexer::Span) -> Result<Expr, String> {
+    let mut chars = value.chars().peekable();
+    let mut text = String::new();
+    let mut parts = Vec::new();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '{' if chars.peek() == Some(&'{') => {
+                chars.next();
+                text.push('{');
+            }
+            '{' => {
+                let mut name = String::new();
+                while let Some(&next) = chars.peek() {
+                    if next == '}' {
+                        break;
+                    }
+                    name.push(next);
+                    chars.next();
+                }
+                if chars.next() != Some('}') {
+                    return Err(format!("unterminated string interpolation at {span}"));
+                }
+                let mut identifier = name.chars();
+                if !matches!(identifier.next(), Some(ch) if ch.is_ascii_alphabetic() || ch == '_')
+                    || !identifier.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+                {
+                    return Err(format!("invalid interpolation binding '{name}' at {span}"));
+                }
+                if !text.is_empty() {
+                    parts.push(StringPart::Text(std::mem::take(&mut text)));
+                }
+                parts.push(StringPart::Binding(name));
+            }
+            '}' if chars.peek() == Some(&'}') => {
+                chars.next();
+                text.push('}');
+            }
+            '}' => return Err(format!("unmatched '}}' in string at {span}")),
+            ch => text.push(ch),
+        }
+    }
+    if parts.is_empty() {
+        Ok(Expr::String(text))
+    } else {
+        if !text.is_empty() {
+            parts.push(StringPart::Text(text));
+        }
+        Ok(Expr::Interpolated(parts))
     }
 }
 
