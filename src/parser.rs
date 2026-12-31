@@ -1,10 +1,23 @@
 use crate::lexer::{self, Token};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Effect {
+    WriteStdout,
+}
+
+impl Effect {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Effect::WriteStdout => "write_stdout",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum Expr {
     Ident(String),
     String(String),
-    Function(Box<Expr>),
+    Function { effects: Vec<Effect>, body: Box<Expr> },
     Call(Box<Expr>, Vec<Expr>),
 }
 
@@ -65,8 +78,12 @@ impl Parser {
             Token::Fn => {
                 self.expect(Token::LeftParen)?;
                 self.expect(Token::RightParen)?;
+                let effects = self.effects()?;
                 self.expect(Token::Arrow)?;
-                Expr::Function(Box::new(self.expression()?))
+                Expr::Function {
+                    effects,
+                    body: Box::new(self.expression()?),
+                }
             }
             token => return Err(format!("expected expression, found {token:?}")),
         };
@@ -87,5 +104,33 @@ impl Parser {
             expression = Expr::Call(Box::new(expression), args);
         }
         Ok(expression)
+    }
+
+    fn effects(&mut self) -> Result<Vec<Effect>, String> {
+        if !matches!(self.current(), Token::Ident(name) if name == "effects") {
+            return Ok(Vec::new());
+        }
+        self.take();
+        self.expect(Token::LeftParen)?;
+        let mut effects = Vec::new();
+        if *self.current() != Token::RightParen {
+            loop {
+                let effect = match self.take() {
+                    Token::Ident(name) if name == "write_stdout" => Effect::WriteStdout,
+                    Token::Ident(name) => return Err(format!("unknown effect '{name}'")),
+                    token => return Err(format!("expected effect name, found {token:?}")),
+                };
+                if effects.contains(&effect) {
+                    return Err(format!("duplicate effect '{}'", effect.name()));
+                }
+                effects.push(effect);
+                if *self.current() != Token::Comma {
+                    break;
+                }
+                self.take();
+            }
+        }
+        self.expect(Token::RightParen)?;
+        Ok(effects)
     }
 }

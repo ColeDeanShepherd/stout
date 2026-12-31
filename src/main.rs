@@ -1,3 +1,6 @@
+mod effects;
+#[cfg(test)]
+mod effects_tests;
 mod interpreter;
 mod lexer;
 mod parser;

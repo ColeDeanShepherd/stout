@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 
+use crate::effects;
 use crate::parser::{self, Expr};
 
 #[derive(Clone)]
@@ -26,7 +27,7 @@ impl Interpreter<'_> {
                 .cloned()
                 .ok_or_else(|| format!("undefined binding '{name}'")),
             Expr::String(value) => Ok(Value::String(value.clone())),
-            Expr::Function(body) => Ok(Value::Function(body.clone())),
+            Expr::Function { body, .. } => Ok(Value::Function(body.clone())),
             Expr::Call(callee, args) => {
                 let function = self.evaluate(callee)?;
                 let args = args
@@ -66,6 +67,7 @@ impl Interpreter<'_> {
 
 pub(crate) fn run(source: &str, stdout: &mut dyn Write) -> Result<(), String> {
     let bindings = parser::parse(source)?;
+    effects::check(&bindings)?;
     let mut interpreter = Interpreter {
         bindings: HashMap::from([
             ("write_line".to_owned(), Value::WriteLine),
@@ -103,7 +105,7 @@ mod tests {
     #[test]
     fn runs_hello_world() {
         assert_eq!(
-            output(r#"main = fn () -> write_line(std_out, "Hello, world!");"#).unwrap(),
+            output(r#"main = fn () effects(write_stdout) -> write_line(std_out, "Hello, world!");"#).unwrap(),
             "Hello, world!\n"
         );
     }
@@ -112,8 +114,8 @@ mod tests {
     fn evaluates_bindings_calls_and_function_results() {
         let source = r#"
             message = "Hello\nworld!";
-            print = fn () -> write_line(std_out, message);
-            main = fn () -> print();
+            print = fn () effects(write_stdout) -> write_line(std_out, message);
+            main = fn () effects(write_stdout) -> print();
         "#;
         assert_eq!(output(source).unwrap(), "Hello\nworld!\n");
     }
@@ -122,7 +124,7 @@ mod tests {
     fn function_results_are_passed_to_calls() {
         let source = r#"
             greeting = fn () -> "Hello";
-            main = fn () -> write_line(std_out, greeting());
+            main = fn () effects(write_stdout) -> write_line(std_out, greeting());
         "#;
         assert_eq!(output(source).unwrap(), "Hello\n");
     }
@@ -158,7 +160,7 @@ mod tests {
             }
         }
         let error = run(
-            r#"main = fn () -> write_line(std_out, "Hello");"#,
+            r#"main = fn () effects(write_stdout) -> write_line(std_out, "Hello");"#,
             &mut Broken,
         )
         .unwrap_err();

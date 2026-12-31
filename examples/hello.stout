@@ -1,1 +1,1 @@
-main = fn () -> write_line(std_out, "Hello, world!");
+main = fn () effects(write_stdout) -> write_line(std_out, "Hello, world!");
