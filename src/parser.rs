@@ -1,4 +1,4 @@
-use crate::lexer::{self, Token};
+use crate::lexer::{self, Token, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Effect {
@@ -35,102 +35,122 @@ pub(crate) fn parse(source: &str) -> Result<Vec<(String, Expr)>, String> {
 }
 
 impl Parser {
-    fn current(&self) -> &Token {
-        &self.tokens[self.position]
+    fn current(&self) -> &TokenKind {
+        &self.tokens[self.position].kind
     }
 
     fn take(&mut self) -> Token {
-        let token = self.current().clone();
-        if token != Token::End {
+        let token = self.tokens[self.position].clone();
+        if token.kind != TokenKind::End {
             self.position += 1;
         }
         token
     }
 
-    fn expect(&mut self, expected: Token) -> Result<(), String> {
+    fn expect(&mut self, expected: TokenKind) -> Result<(), String> {
         let actual = self.take();
-        if actual == expected {
+        if actual.kind == expected {
             Ok(())
         } else {
-            Err(format!("expected {expected:?}, found {actual:?}"))
+            Err(format!("expected {expected:?}, found {:?} at {}", actual.kind, actual.span))
         }
     }
 
     fn program(&mut self) -> Result<Vec<(String, Expr)>, String> {
         let mut bindings = Vec::new();
-        while *self.current() != Token::End {
-            let name = match self.take() {
-                Token::Ident(name) => name,
-                token => return Err(format!("expected binding name, found {token:?}")),
+        while *self.current() != TokenKind::End {
+            let token = self.take();
+            let name = match token.kind {
+                TokenKind::Ident(name) => name,
+                kind => return Err(format!("expected binding name, found {kind:?} at {}", token.span)),
             };
-            self.expect(Token::Equals)?;
+            self.expect(TokenKind::Equals)?;
             let value = self.expression()?;
-            self.expect(Token::Semicolon)?;
+            self.expect(TokenKind::Semicolon)?;
             bindings.push((name, value));
         }
         Ok(bindings)
     }
 
     fn expression(&mut self) -> Result<Expr, String> {
-        let mut expression = match self.take() {
-            Token::Ident(name) => Expr::Ident(name),
-            Token::String(value) => Expr::String(value),
-            Token::Fn => {
-                self.expect(Token::LeftParen)?;
-                self.expect(Token::RightParen)?;
+        let token = self.take();
+        let mut expression = match token.kind {
+            TokenKind::Ident(name) => Expr::Ident(name),
+            TokenKind::String(value) => Expr::String(value),
+            TokenKind::Fn => {
+                self.expect(TokenKind::LeftParen)?;
+                self.expect(TokenKind::RightParen)?;
                 let effects = self.effects()?;
-                self.expect(Token::Arrow)?;
+                self.expect(TokenKind::Arrow)?;
                 Expr::Function {
                     effects,
                     body: Box::new(self.expression()?),
                 }
             }
-            token => return Err(format!("expected expression, found {token:?}")),
+            kind => return Err(format!("expected expression, found {kind:?} at {}", token.span)),
         };
 
-        while *self.current() == Token::LeftParen {
+        while *self.current() == TokenKind::LeftParen {
             self.take();
             let mut args = Vec::new();
-            if *self.current() != Token::RightParen {
+            if *self.current() != TokenKind::RightParen {
                 loop {
                     args.push(self.expression()?);
-                    if *self.current() != Token::Comma {
+                    if *self.current() != TokenKind::Comma {
                         break;
                     }
                     self.take();
                 }
             }
-            self.expect(Token::RightParen)?;
+            self.expect(TokenKind::RightParen)?;
             expression = Expr::Call(Box::new(expression), args);
         }
         Ok(expression)
     }
 
     fn effects(&mut self) -> Result<Vec<Effect>, String> {
-        if !matches!(self.current(), Token::Ident(name) if name == "effects") {
+        if !matches!(self.current(), TokenKind::Ident(name) if name == "effects") {
             return Ok(Vec::new());
         }
         self.take();
-        self.expect(Token::LeftParen)?;
+        self.expect(TokenKind::LeftParen)?;
         let mut effects = Vec::new();
-        if *self.current() != Token::RightParen {
+        if *self.current() != TokenKind::RightParen {
             loop {
-                let effect = match self.take() {
-                    Token::Ident(name) if name == "write_stdout" => Effect::WriteStdout,
-                    Token::Ident(name) => return Err(format!("unknown effect '{name}'")),
-                    token => return Err(format!("expected effect name, found {token:?}")),
+                let token = self.take();
+                let effect = match token.kind {
+                    TokenKind::Ident(name) if name == "write_stdout" => Effect::WriteStdout,
+                    TokenKind::Ident(name) => return Err(format!("unknown effect '{name}' at {}", token.span)),
+                    kind => return Err(format!("expected effect name, found {kind:?} at {}", token.span)),
                 };
                 if effects.contains(&effect) {
-                    return Err(format!("duplicate effect '{}'", effect.name()));
+                    return Err(format!("duplicate effect '{}' at {}", effect.name(), token.span));
                 }
                 effects.push(effect);
-                if *self.current() != Token::Comma {
+                if *self.current() != TokenKind::Comma {
                     break;
                 }
                 self.take();
             }
         }
-        self.expect(Token::RightParen)?;
+        self.expect(TokenKind::RightParen)?;
         Ok(effects)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+
+    #[test]
+    fn parse_errors_report_token_and_eof_positions() {
+        let error = parse("main = fn () ->\n  ;").unwrap_err();
+        assert!(error.contains("line 2, column 3"), "{error}");
+
+        let error = parse("main = fn () -> \"x\"\n").unwrap_err();
+        assert!(error.contains("line 2, column 1"), "{error}");
+
+        let error = parse("main = fn () effects(other) -> \"x\";").unwrap_err();
+        assert!(error.contains("line 1, column 22"), "{error}");
     }
 }
