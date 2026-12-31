@@ -1,0 +1,20 @@
+main = fn () effects(random, read_stdin, write_stdout) -> {
+    secret = random_int(1, 100);
+    try write_line(std_out, "Guess a number between 1 and 100:");
+    loop {
+        line = match try read_line(std_in) {
+            some(text) -> text,
+            none -> break error("No guess provided")
+        };
+        match parse_int(line) {
+            ok(guess) -> if guess < secret {
+                try write_line(std_out, "Too low")
+            } else if guess > secret {
+                try write_line(std_out, "Too high")
+            } else {
+                break write_line(std_out, "Correct!")
+            },
+            error(message) -> try write_line(std_out, message)
+        }
+    }
+};

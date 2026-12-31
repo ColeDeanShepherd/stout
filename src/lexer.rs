@@ -40,6 +40,14 @@ pub(crate) enum TokenKind {
     Fn,
     Try,
     Match,
+    If,
+    Else,
+    Loop,
+    Break,
+    Integer(i64),
+    Less,
+    Greater,
+    EqualEqual,
     Equals,
     Arrow,
     LeftParen,
@@ -106,8 +114,32 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>, String> {
                     "fn" => TokenKind::Fn,
                     "try" => TokenKind::Try,
                     "match" => TokenKind::Match,
+                    "if" => TokenKind::If,
+                    "else" => TokenKind::Else,
+                    "loop" => TokenKind::Loop,
+                    "break" => TokenKind::Break,
                     _ => TokenKind::Ident(ident),
                 }
+            }
+            ch if ch.is_ascii_digit() => {
+                let mut literal = String::from(ch);
+                while let Some(&next) = lexer.chars.peek() {
+                    if !next.is_ascii_alphanumeric() && next != '_' {
+                        break;
+                    }
+                    literal.push(next);
+                    lexer.advance();
+                }
+                let value = literal.parse().map_err(|_| {
+                    format!("invalid integer '{literal}' at {}", lexer.span(start))
+                })?;
+                TokenKind::Integer(value)
+            }
+            '<' => TokenKind::Less,
+            '>' => TokenKind::Greater,
+            '=' if matches!(lexer.chars.peek(), Some('=')) => {
+                lexer.advance();
+                TokenKind::EqualEqual
             }
             '"' => {
                 let mut value = String::new();

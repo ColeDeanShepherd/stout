@@ -1,9 +1,12 @@
 mod checker;
 #[cfg(test)]
 mod effects_tests;
+#[cfg(test)]
+mod guess_tests;
 mod interpreter;
 mod lexer;
 mod parser;
+mod random;
 #[cfg(test)]
 mod results_tests;
 

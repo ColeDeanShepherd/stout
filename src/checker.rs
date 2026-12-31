@@ -1,6 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::parser::{Effect, Expr, Statement, StringPart, Variant};
+use builtins::BUILTINS;
+
+mod builtins;
 
 type Locals<'a> = HashMap<&'a str, Binding<'a>>;
 
@@ -20,6 +23,10 @@ enum Value<'a> {
     WriteLine,
     OkConstructor,
     ErrorConstructor,
+    Integer,
+    Boolean,
+    ParseInt,
+    RandomInt,
     Result(Box<Value<'a>>),
     Option(Box<Value<'a>>),
     Never,
@@ -42,19 +49,14 @@ struct Checker<'a> {
     captured_results: Vec<HashSet<usize>>,
     unhandled: HashMap<usize, &'a str>,
     next_result_id: usize,
+    loops: Vec<Option<Value<'a>>>,
 }
 
 pub(crate) fn check(bindings: &[(String, Expr)]) -> Result<(), String> {
     let mut checker = Checker {
         bindings: HashMap::new(),
-        values: HashMap::from([
-            ("read_line", Value::ReadLine),
-            ("ok", Value::OkConstructor),
-            ("error", Value::ErrorConstructor),
-            ("std_in", Value::StdIn),
-            ("write_line", Value::WriteLine),
-            ("std_out", Value::StdOut),
-        ]),
+        values: HashMap::from(BUILTINS),
+        loops: Vec::new(),
         resolving: HashSet::new(),
         functions: HashMap::new(),
         pending: Vec::new(),
@@ -217,44 +219,59 @@ impl<'a> Checker<'a> {
                         }
                         self.function(expression, &locals)
                     }
-                    Value::ReadLine => {
-                        if args.len() != 1 {
-                            return Err(format!("read_line expects 1 argument, got {}", args.len()));
-                        }
-                        if !matches!(args[0], Value::StdIn) {
-                            return Err("read_line expects std_in".to_owned());
-                        }
-                        Self::require(Effect::ReadStdin, allowed)?;
-                        Ok(Value::Result(Box::new(Value::Option(Box::new(Value::String)))))
-                    }
-                    Value::WriteLine => {
-                        if args.len() != 2 {
-                            return Err(format!("write_line expects 2 arguments, got {}", args.len()));
-                        }
-                        if !matches!((&args[0], &args[1]), (Value::StdOut, Value::String)) {
-                            if args.iter().any(|arg| matches!(arg, Value::Unknown)) {
-                                return Err("cannot determine argument types for write_line".to_owned());
-                            }
-                            return Err("write_line expects std_out and a string".to_owned());
-                        }
-                        Self::require(Effect::WriteStdout, allowed)?;
-                        Ok(Value::Result(Box::new(Value::Unit)))
-                    }
-                    Value::OkConstructor => match args.as_slice() {
-                        [] => Ok(Value::Result(Box::new(Value::Unit))),
-                        [Value::Result(_)] => Err("ok cannot contain an unhandled result".to_owned()),
-                        [Value::Unknown] => Err("cannot determine whether ok contains a result".to_owned()),
-                        [value] => Ok(Value::Result(Box::new(value.clone()))),
-                        _ => Err(format!("ok expects 0 or 1 argument, got {}", args.len())),
-                    },
-                    Value::ErrorConstructor => match args.as_slice() {
-                        [Value::String] => Ok(Value::Result(Box::new(Value::Never))),
-                        [_] => Err("error expects a string".to_owned()),
-                        _ => Err(format!("error expects 1 argument, got {}", args.len())),
-                    },
-                    Value::Unknown => Err("cannot determine effects of function call".to_owned()),
-                    _ => Err("value is not a function".to_owned()),
+                    builtin => Self::builtin_call(builtin, &args, allowed),
                 }
+            }
+            Expr::Integer(_) => Ok(Value::Integer),
+            Expr::Compare(_, left, right) => {
+                let left = self.expression(left, allowed, locals)?;
+                let right = self.expression(right, allowed, locals)?;
+                match (left, right) {
+                    (Value::Integer, Value::Integer) => Ok(Value::Boolean),
+                    _ => Err("comparison expects two integers".to_owned()),
+                }
+            }
+            Expr::If { condition, then, otherwise } => {
+                if !matches!(self.expression(condition, allowed, locals)?, Value::Boolean) {
+                    return Err("if condition must be a comparison".to_owned());
+                }
+                let before = self.unhandled.clone();
+                let then = self.expression(then, allowed, locals)?;
+                let after_then = std::mem::replace(&mut self.unhandled, before);
+                let otherwise = self.expression(otherwise, allowed, locals)?;
+                self.unhandled.extend(after_then);
+                Self::merge(then, otherwise)
+                    .map_err(|_| "if branches must return compatible values".to_owned())
+            }
+            Expr::Loop(body) => {
+                // A loop repeats, so it must not consume a single-use result from outside.
+                self.require_handled("loop")?;
+                self.loops.push(None);
+                let body = self.expression(body, allowed, locals);
+                let breaks = self.loops.pop().expect("loop context");
+                match body? {
+                    Value::Result(_) => return Err("result must be handled or propagated".to_owned()),
+                    Value::Unknown => return Err("cannot determine whether expression returns a result".to_owned()),
+                    _ => {}
+                }
+                Ok(breaks.unwrap_or(Value::Never))
+            }
+            Expr::Break(value) => {
+                if self.loops.is_empty() {
+                    return Err("break is only allowed inside a loop".to_owned());
+                }
+                let value = match value {
+                    Some(value) => self.expression(value, allowed, locals)?,
+                    None => Value::Unit,
+                };
+                self.require_handled("break")?;
+                let breaks = self.loops.last_mut().expect("loop context");
+                *breaks = Some(match breaks.take() {
+                    Some(previous) => Self::merge(previous, value)
+                        .map_err(|_| "break values must be compatible".to_owned())?,
+                    None => value,
+                });
+                Ok(Value::Never)
             }
             Expr::Try(expression) => {
                 let value = self.expression(expression, allowed, locals)?;
@@ -263,9 +280,7 @@ impl<'a> Checker<'a> {
                 *used = true;
                 match value {
                     Value::Result(value) => {
-                        if let Some(name) = self.unhandled.values().next() {
-                            return Err(format!("result binding '{name}' must be handled before try"));
-                        }
+                        self.require_handled("try")?;
                         Ok(*value)
                     }
                     _ => Err("try expects a result".to_owned()),
@@ -315,6 +330,10 @@ impl<'a> Checker<'a> {
             (Value::Never, value) | (value, Value::Never) => Ok(value),
             (Value::String, Value::String) => Ok(Value::String),
             (Value::Unit, Value::Unit) => Ok(Value::Unit),
+            (Value::Integer, Value::Integer) => Ok(Value::Integer),
+            (Value::Boolean, Value::Boolean) => Ok(Value::Boolean),
+            (Value::ParseInt, Value::ParseInt) => Ok(Value::ParseInt),
+            (Value::RandomInt, Value::RandomInt) => Ok(Value::RandomInt),
             (Value::StdIn, Value::StdIn) => Ok(Value::StdIn),
             (Value::StdOut, Value::StdOut) => Ok(Value::StdOut),
             (Value::Result(left), Value::Result(right)) => Ok(Value::Result(Box::new(Self::merge(*left, *right)?))),
@@ -327,6 +346,13 @@ impl<'a> Checker<'a> {
                 if std::ptr::eq(left, right) => Ok(Value::Function { expression: left, locals }),
             (Value::Unknown, _) | (_, Value::Unknown) => Ok(Value::Unknown),
             _ => Err("match arms must return compatible values".to_owned()),
+        }
+    }
+
+    fn require_handled(&self, operation: &str) -> Result<(), String> {
+        match self.unhandled.values().next() {
+            Some(name) => Err(format!("result binding '{name}' must be handled before {operation}")),
+            None => Ok(()),
         }
     }
 
@@ -353,12 +379,14 @@ impl<'a> Checker<'a> {
         let outer_unhandled = std::mem::take(&mut self.unhandled);
         self.try_used.push(false);
         self.captured_results.push(locals.values().filter_map(|binding| binding.result_id).collect());
+        let outer_loops = std::mem::take(&mut self.loops);
         let result = self.expression(body, effects, locals);
+        self.loops = outer_loops;
         self.captured_results.pop();
         let used = self.try_used.pop().expect("function try context");
         self.unhandled = outer_unhandled;
         let result = result?;
-        if used && !matches!(result, Value::Result(_)) {
+        if used && !matches!(result, Value::Result(_) | Value::Never) {
             return Err("function using try must return a result".to_owned());
         }
         self.functions.insert(key, FunctionState::Checked(result.clone()));

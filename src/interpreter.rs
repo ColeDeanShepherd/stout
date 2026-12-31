@@ -2,7 +2,10 @@ use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Write};
 
 use crate::checker;
-use crate::parser::{self, Expr, Statement, StringPart, Variant};
+use crate::parser::{self, Comparison, Expr, Statement, StringPart, Variant};
+use crate::random::Random;
+
+mod builtins;
 
 type Locals = HashMap<String, Value>;
 
@@ -19,22 +22,32 @@ enum Value {
     Option(Option<Box<Value>>),
     OkConstructor,
     ErrorConstructor,
+    Integer(i64),
+    Boolean(bool),
+    ParseInt,
+    RandomInt,
     Propagate(String),
+    Break(Box<Value>),
 }
 
+// Returns early when `try` or `break` is leaving the enclosing expression.
 macro_rules! evaluate {
     ($expression:expr) => {
         match $expression? {
-            Value::Propagate(error) => return Ok(Value::Propagate(error)),
+            exit @ (Value::Propagate(_) | Value::Break(_)) => return Ok(exit),
             value => value,
         }
     };
 }
 
+/// Returns an integer in an inclusive, non-empty range.
+pub(crate) type RandomSource<'a> = dyn FnMut(i64, i64) -> i64 + 'a;
+
 struct Interpreter<'a> {
     bindings: HashMap<String, Value>,
     stdin: &'a mut dyn BufRead,
     stdout: &'a mut dyn Write,
+    random: &'a mut RandomSource<'a>,
 }
 
 impl Interpreter<'_> {
@@ -119,6 +132,40 @@ impl Interpreter<'_> {
                 }
                 self.evaluate(&arm.expression, &scope)
             }
+            Expr::Integer(value) => Ok(Value::Integer(*value)),
+            Expr::Compare(comparison, left, right) => {
+                let left = evaluate!(self.evaluate(left, locals));
+                let right = evaluate!(self.evaluate(right, locals));
+                match (left, right) {
+                    (Value::Integer(left), Value::Integer(right)) => Ok(Value::Boolean(match comparison {
+                        Comparison::Less => left < right,
+                        Comparison::Greater => left > right,
+                        Comparison::Equal => left == right,
+                    })),
+                    _ => Err("comparison expects two integers".to_owned()),
+                }
+            }
+            Expr::If { condition, then, otherwise } => {
+                match evaluate!(self.evaluate(condition, locals)) {
+                    Value::Boolean(true) => self.evaluate(then, locals),
+                    Value::Boolean(false) => self.evaluate(otherwise, locals),
+                    _ => Err("if condition must be a comparison".to_owned()),
+                }
+            }
+            Expr::Loop(body) => loop {
+                match self.evaluate(body, locals)? {
+                    Value::Break(value) => return Ok(*value),
+                    propagate @ Value::Propagate(_) => return Ok(propagate),
+                    _ => {}
+                }
+            },
+            Expr::Break(value) => {
+                let value = match value {
+                    Some(value) => evaluate!(self.evaluate(value, locals)),
+                    None => Value::Unit,
+                };
+                Ok(Value::Break(Box::new(value)))
+            }
         }
     }
 
@@ -133,75 +180,29 @@ impl Interpreter<'_> {
                     value => Ok(value),
                 }
             }
-            Value::ReadLine => {
-                if args.len() != 1 {
-                    return Err(format!("read_line expects 1 argument, got {}", args.len()));
-                }
-                if !matches!(args[0], Value::StdIn) {
-                    return Err("read_line expects std_in".to_owned());
-                }
-                let mut line = String::new();
-                let count = match self.stdin.read_line(&mut line) {
-                    Ok(count) => count,
-                    Err(error) => return Ok(Value::Result(Err(format!("failed to read from std_in: {error}")))),
-                };
-                if count == 0 {
-                    return Ok(Value::Result(Ok(Box::new(Value::Option(None)))));
-                }
-                if line.ends_with('\n') {
-                    line.pop();
-                    if line.ends_with('\r') {
-                        line.pop();
-                    }
-                }
-                Ok(Value::Result(Ok(Box::new(Value::Option(Some(Box::new(Value::String(line))))))))
-            }
-            Value::WriteLine => {
-                if args.len() != 2 {
-                    return Err(format!("write_line expects 2 arguments, got {}", args.len()));
-                }
-                match (&args[0], &args[1]) {
-                    (Value::StdOut, Value::String(text)) => {
-                        if let Err(error) = writeln!(self.stdout, "{text}") {
-                            return Ok(Value::Result(Err(format!("failed to write to std_out: {error}"))));
-                        }
-                        if let Err(error) = self.stdout.flush() {
-                            return Ok(Value::Result(Err(format!("failed to flush std_out: {error}"))));
-                        }
-                        Ok(Value::Result(Ok(Box::new(Value::Unit))))
-                    }
-                    _ => Err("write_line expects std_out and a string".to_owned()),
-                }
-            }
-            Value::OkConstructor => match args.as_slice() {
-                [] => Ok(Value::Result(Ok(Box::new(Value::Unit)))),
-                [value] => Ok(Value::Result(Ok(Box::new(value.clone())))),
-                _ => Err(format!("ok expects 0 or 1 argument, got {}", args.len())),
-            },
-            Value::ErrorConstructor => match args.as_slice() {
-                [Value::String(error)] => Ok(Value::Result(Err(error.clone()))),
-                [_] => Err("error expects a string".to_owned()),
-                _ => Err(format!("error expects 1 argument, got {}", args.len())),
-            },
-            _ => Err("value is not a function".to_owned()),
+            builtin => self.builtin_call(builtin, args),
         }
     }
 }
 
 pub(crate) fn run(source: &str, stdin: &mut dyn BufRead, stdout: &mut dyn Write) -> Result<(), String> {
+    let mut random = Random::new();
+    run_with_random(source, stdin, stdout, &mut |low, high| random.between(low, high))
+}
+
+pub(crate) fn run_with_random<'a>(
+    source: &str,
+    stdin: &'a mut dyn BufRead,
+    stdout: &'a mut dyn Write,
+    random: &'a mut RandomSource<'a>,
+) -> Result<(), String> {
     let bindings = parser::parse(source)?;
     checker::check(&bindings)?;
     let mut interpreter = Interpreter {
-        bindings: HashMap::from([
-            ("read_line".to_owned(), Value::ReadLine),
-            ("ok".to_owned(), Value::OkConstructor),
-            ("error".to_owned(), Value::ErrorConstructor),
-            ("std_in".to_owned(), Value::StdIn),
-            ("write_line".to_owned(), Value::WriteLine),
-            ("std_out".to_owned(), Value::StdOut),
-        ]),
+        bindings: builtins::bindings().collect(),
         stdin,
         stdout,
+        random,
     };
     for (name, expression) in bindings {
         if interpreter.bindings.contains_key(&name) {

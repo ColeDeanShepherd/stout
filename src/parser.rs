@@ -1,9 +1,11 @@
 use crate::lexer::{self, Token, TokenKind};
 
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Effect {
     ReadStdin,
     WriteStdout,
+    Random,
 }
 
 impl Effect {
@@ -11,6 +13,7 @@ impl Effect {
         match self {
             Effect::ReadStdin => "read_stdin",
             Effect::WriteStdout => "write_stdout",
+            Effect::Random => "random",
         }
     }
 }
@@ -25,6 +28,18 @@ pub(crate) enum Expr {
     Block { statements: Vec<Statement>, result: Box<Expr> },
     Try(Box<Expr>),
     Match { value: Box<Expr>, arms: Vec<MatchArm> },
+    Integer(i64),
+    Compare(Comparison, Box<Expr>, Box<Expr>),
+    If { condition: Box<Expr>, then: Box<Expr>, otherwise: Box<Expr> },
+    Loop(Box<Expr>),
+    Break(Option<Box<Expr>>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Comparison {
+    Less,
+    Greater,
+    Equal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,13 +121,40 @@ impl Parser {
     }
 
     fn expression(&mut self) -> Result<Expr, String> {
+        let left = self.term()?;
+        let comparison = match self.current() {
+            TokenKind::Less => Comparison::Less,
+            TokenKind::Greater => Comparison::Greater,
+            TokenKind::EqualEqual => Comparison::Equal,
+            _ => return Ok(left),
+        };
+        self.take();
+        let right = self.term()?;
+        Ok(Expr::Compare(comparison, Box::new(left), Box::new(right)))
+    }
+
+    fn term(&mut self) -> Result<Expr, String> {
         let token = self.take();
         let mut expression = match token.kind {
             TokenKind::Ident(name) => Expr::Ident(name),
             TokenKind::String(value) => parse_string(&value, token.span)?,
             TokenKind::LeftBrace => self.block()?,
-            TokenKind::Try => Expr::Try(Box::new(self.expression()?)),
+            TokenKind::Try => Expr::Try(Box::new(self.term()?)),
             TokenKind::Match => self.match_expression()?,
+            TokenKind::Integer(value) => Expr::Integer(value),
+            TokenKind::If => self.if_expression()?,
+            TokenKind::Loop => {
+                self.expect(TokenKind::LeftBrace)?;
+                Expr::Loop(Box::new(self.block()?))
+            }
+            TokenKind::Break => match self.current() {
+                TokenKind::Semicolon
+                | TokenKind::Comma
+                | TokenKind::RightBrace
+                | TokenKind::RightParen
+                | TokenKind::End => Expr::Break(None),
+                _ => Expr::Break(Some(Box::new(self.expression()?))),
+            },
             TokenKind::Fn => {
                 self.expect(TokenKind::LeftParen)?;
                 self.expect(TokenKind::RightParen)?;
@@ -142,6 +184,25 @@ impl Parser {
             expression = Expr::Call(Box::new(expression), args);
         }
         Ok(expression)
+    }
+
+    fn if_expression(&mut self) -> Result<Expr, String> {
+        let condition = self.expression()?;
+        self.expect(TokenKind::LeftBrace)?;
+        let then = self.block()?;
+        self.expect(TokenKind::Else)?;
+        let otherwise = if *self.current() == TokenKind::If {
+            self.take();
+            self.if_expression()?
+        } else {
+            self.expect(TokenKind::LeftBrace)?;
+            self.block()?
+        };
+        Ok(Expr::If {
+            condition: Box::new(condition),
+            then: Box::new(then),
+            otherwise: Box::new(otherwise),
+        })
     }
 
     fn match_expression(&mut self) -> Result<Expr, String> {
@@ -223,6 +284,7 @@ impl Parser {
                 let effect = match token.kind {
                     TokenKind::Ident(name) if name == "read_stdin" => Effect::ReadStdin,
                     TokenKind::Ident(name) if name == "write_stdout" => Effect::WriteStdout,
+                    TokenKind::Ident(name) if name == "random" => Effect::Random,
                     TokenKind::Ident(name) => return Err(format!("unknown effect '{name}' at {}", token.span)),
                     kind => return Err(format!("expected effect name, found {kind:?} at {}", token.span)),
                 };
