@@ -23,6 +23,23 @@ pub(crate) enum Expr {
     Function { effects: Vec<Effect>, body: Box<Expr> },
     Call(Box<Expr>, Vec<Expr>),
     Block { statements: Vec<Statement>, result: Box<Expr> },
+    Try(Box<Expr>),
+    Match { value: Box<Expr>, arms: Vec<MatchArm> },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Variant {
+    Ok,
+    Error,
+    Some,
+    None,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct MatchArm {
+    pub(crate) variant: Variant,
+    pub(crate) binding: Option<String>,
+    pub(crate) expression: Expr,
 }
 
 #[derive(Debug, Clone)]
@@ -94,6 +111,8 @@ impl Parser {
             TokenKind::Ident(name) => Expr::Ident(name),
             TokenKind::String(value) => parse_string(&value, token.span)?,
             TokenKind::LeftBrace => self.block()?,
+            TokenKind::Try => Expr::Try(Box::new(self.expression()?)),
+            TokenKind::Match => self.match_expression()?,
             TokenKind::Fn => {
                 self.expect(TokenKind::LeftParen)?;
                 self.expect(TokenKind::RightParen)?;
@@ -123,6 +142,46 @@ impl Parser {
             expression = Expr::Call(Box::new(expression), args);
         }
         Ok(expression)
+    }
+
+    fn match_expression(&mut self) -> Result<Expr, String> {
+        let value = self.expression()?;
+        self.expect(TokenKind::LeftBrace)?;
+        let mut arms: Vec<MatchArm> = Vec::new();
+        while *self.current() != TokenKind::RightBrace {
+            let token = self.take();
+            let variant = match token.kind {
+                TokenKind::Ident(name) if name == "ok" => Variant::Ok,
+                TokenKind::Ident(name) if name == "error" => Variant::Error,
+                TokenKind::Ident(name) if name == "some" => Variant::Some,
+                TokenKind::Ident(name) if name == "none" => Variant::None,
+                kind => return Err(format!("expected match variant, found {kind:?} at {}", token.span)),
+            };
+            if arms.iter().any(|arm| arm.variant == variant) {
+                return Err(format!("duplicate match variant at {}", token.span));
+            }
+            let binding = if variant == Variant::None {
+                None
+            } else {
+                self.expect(TokenKind::LeftParen)?;
+                let token = self.take();
+                let name = match token.kind {
+                    TokenKind::Ident(name) => name,
+                    kind => return Err(format!("expected match binding, found {kind:?} at {}", token.span)),
+                };
+                self.expect(TokenKind::RightParen)?;
+                Some(name)
+            };
+            self.expect(TokenKind::Arrow)?;
+            let expression = self.expression()?;
+            arms.push(MatchArm { variant, binding, expression });
+            if *self.current() != TokenKind::Comma {
+                break;
+            }
+            self.take();
+        }
+        self.expect(TokenKind::RightBrace)?;
+        Ok(Expr::Match { value: Box::new(value), arms })
     }
 
     fn block(&mut self) -> Result<Expr, String> {

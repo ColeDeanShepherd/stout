@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Write};
 
-use crate::effects;
-use crate::parser::{self, Expr, Statement, StringPart};
+use crate::checker;
+use crate::parser::{self, Expr, Statement, StringPart, Variant};
 
 type Locals = HashMap<String, Value>;
 
@@ -15,6 +15,20 @@ enum Value {
     StdIn,
     StdOut,
     Unit,
+    Result(Result<Box<Value>, String>),
+    Option(Option<Box<Value>>),
+    OkConstructor,
+    ErrorConstructor,
+    Propagate(String),
+}
+
+macro_rules! evaluate {
+    ($expression:expr) => {
+        match $expression? {
+            Value::Propagate(error) => return Ok(Value::Propagate(error)),
+            value => value,
+        }
+    };
 }
 
 struct Interpreter<'a> {
@@ -53,12 +67,12 @@ impl Interpreter<'_> {
                 locals: locals.clone(),
             }),
             Expr::Call(callee, args) => {
-                let function = self.evaluate(callee, locals)?;
-                let args = args
-                    .iter()
-                    .map(|arg| self.evaluate(arg, locals))
-                    .collect::<Result<Vec<_>, _>>()?;
-                self.call(function, args)
+                let function = evaluate!(self.evaluate(callee, locals));
+                let mut values = Vec::new();
+                for arg in args {
+                    values.push(evaluate!(self.evaluate(arg, locals)));
+                }
+                self.call(function, values)
             }
             Expr::Block { statements, result } => {
                 let mut scope = locals.clone();
@@ -69,15 +83,41 @@ impl Interpreter<'_> {
                             if !names.insert(name) {
                                 return Err(format!("duplicate binding '{name}'"));
                             }
-                            let value = self.evaluate(expression, &scope)?;
+                            let value = evaluate!(self.evaluate(expression, &scope));
                             scope.insert(name.clone(), value);
                         }
                         Statement::Expression(expression) => {
-                            self.evaluate(expression, &scope)?;
+                            if matches!(evaluate!(self.evaluate(expression, &scope)), Value::Result(_)) {
+                                return Err("result must be handled or propagated".to_owned());
+                            }
                         }
                     }
                 }
                 self.evaluate(result, &scope)
+            }
+            Expr::Try(expression) => {
+                match evaluate!(self.evaluate(expression, locals)) {
+                    Value::Result(Ok(value)) => Ok(*value),
+                    Value::Result(Err(error)) => Ok(Value::Propagate(error)),
+                    _ => Err("try expects a result".to_owned()),
+                }
+            }
+            Expr::Match { value, arms } => {
+                let value = evaluate!(self.evaluate(value, locals));
+                let (variant, payload) = match value {
+                    Value::Result(Ok(value)) => (Variant::Ok, Some(*value)),
+                    Value::Result(Err(error)) => (Variant::Error, Some(Value::String(error))),
+                    Value::Option(Some(value)) => (Variant::Some, Some(*value)),
+                    Value::Option(None) => (Variant::None, None),
+                    _ => return Err("match expects a result or option".to_owned()),
+                };
+                let arm = arms.iter().find(|arm| arm.variant == variant)
+                    .ok_or_else(|| "non-exhaustive match".to_owned())?;
+                let mut scope = locals.clone();
+                if let (Some(name), Some(value)) = (&arm.binding, payload) {
+                    scope.insert(name.clone(), value);
+                }
+                self.evaluate(&arm.expression, &scope)
             }
         }
     }
@@ -88,7 +128,10 @@ impl Interpreter<'_> {
                 if !args.is_empty() {
                     return Err(format!("function expects 0 arguments, got {}", args.len()));
                 }
-                self.evaluate(&body, &locals)
+                match self.evaluate(&body, &locals)? {
+                    Value::Propagate(error) => Ok(Value::Result(Err(error))),
+                    value => Ok(value),
+                }
             }
             Value::ReadLine => {
                 if args.len() != 1 {
@@ -98,10 +141,12 @@ impl Interpreter<'_> {
                     return Err("read_line expects std_in".to_owned());
                 }
                 let mut line = String::new();
-                let count = self.stdin.read_line(&mut line)
-                    .map_err(|error| format!("failed to read from std_in: {error}"))?;
+                let count = match self.stdin.read_line(&mut line) {
+                    Ok(count) => count,
+                    Err(error) => return Ok(Value::Result(Err(format!("failed to read from std_in: {error}")))),
+                };
                 if count == 0 {
-                    return Err("end of std_in".to_owned());
+                    return Ok(Value::Result(Ok(Box::new(Value::Option(None)))));
                 }
                 if line.ends_with('\n') {
                     line.pop();
@@ -109,7 +154,7 @@ impl Interpreter<'_> {
                         line.pop();
                     }
                 }
-                Ok(Value::String(line))
+                Ok(Value::Result(Ok(Box::new(Value::Option(Some(Box::new(Value::String(line))))))))
             }
             Value::WriteLine => {
                 if args.len() != 2 {
@@ -117,15 +162,27 @@ impl Interpreter<'_> {
                 }
                 match (&args[0], &args[1]) {
                     (Value::StdOut, Value::String(text)) => {
-                        writeln!(self.stdout, "{text}")
-                            .map_err(|error| format!("failed to write to std_out: {error}"))?;
-                        self.stdout.flush()
-                            .map_err(|error| format!("failed to flush std_out: {error}"))?;
-                        Ok(Value::Unit)
+                        if let Err(error) = writeln!(self.stdout, "{text}") {
+                            return Ok(Value::Result(Err(format!("failed to write to std_out: {error}"))));
+                        }
+                        if let Err(error) = self.stdout.flush() {
+                            return Ok(Value::Result(Err(format!("failed to flush std_out: {error}"))));
+                        }
+                        Ok(Value::Result(Ok(Box::new(Value::Unit))))
                     }
                     _ => Err("write_line expects std_out and a string".to_owned()),
                 }
             }
+            Value::OkConstructor => match args.as_slice() {
+                [] => Ok(Value::Result(Ok(Box::new(Value::Unit)))),
+                [value] => Ok(Value::Result(Ok(Box::new(value.clone())))),
+                _ => Err(format!("ok expects 0 or 1 argument, got {}", args.len())),
+            },
+            Value::ErrorConstructor => match args.as_slice() {
+                [Value::String(error)] => Ok(Value::Result(Err(error.clone()))),
+                [_] => Err("error expects a string".to_owned()),
+                _ => Err(format!("error expects 1 argument, got {}", args.len())),
+            },
             _ => Err("value is not a function".to_owned()),
         }
     }
@@ -133,10 +190,12 @@ impl Interpreter<'_> {
 
 pub(crate) fn run(source: &str, stdin: &mut dyn BufRead, stdout: &mut dyn Write) -> Result<(), String> {
     let bindings = parser::parse(source)?;
-    effects::check(&bindings)?;
+    checker::check(&bindings)?;
     let mut interpreter = Interpreter {
         bindings: HashMap::from([
             ("read_line".to_owned(), Value::ReadLine),
+            ("ok".to_owned(), Value::OkConstructor),
+            ("error".to_owned(), Value::ErrorConstructor),
             ("std_in".to_owned(), Value::StdIn),
             ("write_line".to_owned(), Value::WriteLine),
             ("std_out".to_owned(), Value::StdOut),
@@ -156,8 +215,10 @@ pub(crate) fn run(source: &str, stdin: &mut dyn BufRead, stdout: &mut dyn Write)
         .get("main")
         .cloned()
         .ok_or_else(|| "missing 'main' binding".to_owned())?;
-    interpreter.call(main, Vec::new())?;
-    Ok(())
+    match interpreter.call(main, Vec::new())? {
+        Value::Result(Err(error)) | Value::Propagate(error) => Err(error),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -247,7 +308,7 @@ mod tests {
         }
         let mut stdout = Vec::new();
         let error = run(include_str!("../examples/greet.stout"), &mut io::empty(), &mut stdout).unwrap_err();
-        assert!(error.contains("end of std_in"), "{error}");
+        assert!(error.contains("No name provided"), "{error}");
         assert_eq!(stdout, b"Enter your name:\n");
     }
 
@@ -333,10 +394,10 @@ mod tests {
         let source = r#"
             main = fn () effects(write_stdout) -> {
                 first = "one";
-                write_line(std_out, first);
+                try write_line(std_out, first);
                 second = "two";
-                write_line(std_out, second);
-                first
+                try write_line(std_out, second);
+                ok(first)
             };
         "#;
         assert_eq!(output(source).unwrap(), "one\ntwo\n");

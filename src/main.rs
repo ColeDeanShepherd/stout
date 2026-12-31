@@ -1,13 +1,15 @@
-mod effects;
+mod checker;
 #[cfg(test)]
 mod effects_tests;
 mod interpreter;
 mod lexer;
 mod parser;
+#[cfg(test)]
+mod results_tests;
 
 use std::env;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -29,11 +31,7 @@ fn main() -> ExitCode {
     };
     let mut stdin = io::stdin().lock();
     let mut stdout = io::stdout().lock();
-    if let Err(error) = interpreter::run(&source, &mut stdin, &mut stdout).and_then(|()| {
-        stdout
-            .flush()
-            .map_err(|error| format!("failed to flush std_out: {error}"))
-    }) {
+    if let Err(error) = interpreter::run(&source, &mut stdin, &mut stdout) {
         eprintln!("error: {error}");
         return ExitCode::FAILURE;
     }

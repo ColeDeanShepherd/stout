@@ -85,8 +85,10 @@ fn checks_input_effects_and_local_closures_before_io() {
         ),
         (
             r#"main = fn () effects(read_stdin) -> {
-                name = read_line(std_in);
-                write_line(std_out, "Hello, {name}!")
+                match try read_line(std_in) {
+                    some(name) -> write_line(std_out, "Hello, {name}!"),
+                    none -> error("No name provided")
+                }
             };"#,
             "write_stdout",
         ),

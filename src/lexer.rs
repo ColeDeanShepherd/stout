@@ -38,6 +38,8 @@ pub(crate) enum TokenKind {
     Ident(String),
     String(String),
     Fn,
+    Try,
+    Match,
     Equals,
     Arrow,
     LeftParen,
@@ -100,10 +102,11 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>, String> {
                     ident.push(next);
                     lexer.advance();
                 }
-                if ident == "fn" {
-                    TokenKind::Fn
-                } else {
-                    TokenKind::Ident(ident)
+                match ident.as_str() {
+                    "fn" => TokenKind::Fn,
+                    "try" => TokenKind::Try,
+                    "match" => TokenKind::Match,
+                    _ => TokenKind::Ident(ident),
                 }
             }
             '"' => {
