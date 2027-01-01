@@ -1,6 +1,6 @@
 use crate::interpreter::{run, run_with_random};
 
-const GAME: &str = include_str!("../examples/guess.stout");
+const GAME: &str = include_str!("../../examples/guess.stout");
 
 fn play(input: &str) -> (Result<(), String>, String) {
     let mut stdin = input.as_bytes();
@@ -35,6 +35,26 @@ fn rejects_guesses_outside_the_range() {
         output,
         format!("Guess a number between 1 and 100:\n{rejected}Too low\nToo high\nCorrect!\n")
     );
+}
+
+#[test]
+fn or_evaluates_its_right_side_only_when_needed() {
+    let source = r#"
+        main = fn () effects(write_stdout) -> loop {
+            if 1 == 1 || break error("evaluated") { "skipped" } else { "unused" };
+            if 1 == 2 || 1 == 3 || 2 == 2 { break write_line(std_out, "ok") } else { "unused" }
+        };
+    "#;
+    let mut stdout = Vec::new();
+    run(source, &mut std::io::empty(), &mut stdout).unwrap();
+    assert_eq!(stdout, b"ok\n");
+
+    let error = check_error(r#"main = fn () -> 1 == 1 || "no";"#);
+    assert!(error.contains("expects two conditions"), "{error}");
+    let error = check_error(
+        r#"main = fn () -> { r = ok(); 1 == 1 || match r { ok(v) -> 1 == 1, error(e) -> 1 == 2 }; ok() };"#,
+    );
+    assert!(error.contains("must be handled or propagated"), "{error}");
 }
 
 #[test]

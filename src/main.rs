@@ -1,15 +1,13 @@
+mod ast;
+mod builtins;
 mod checker;
-#[cfg(test)]
-mod effects_tests;
-#[cfg(test)]
-mod guess_tests;
 mod integer;
 mod interpreter;
 mod lexer;
 mod parser;
 mod random;
 #[cfg(test)]
-mod results_tests;
+mod tests;
 
 use std::env;
 use std::fs;

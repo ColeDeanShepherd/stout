@@ -1,22 +1,31 @@
+low = 1;
+high = 100;
+
+read_guess = fn (): Result<String> effects(read_stdin) ->
+    match try read_line(std_in) {
+        some(text) -> ok(text),
+        none -> error("No guess provided")
+    };
+
+hint = fn (guess: Int, secret: Int): Result<Nothing> effects(write_stdout) ->
+    if guess < low || guess > high {
+        write_line(std_out, "Your guess must be between {low} and {high}")
+    } else if guess < secret {
+        write_line(std_out, "Too low")
+    } else {
+        write_line(std_out, "Too high")
+    };
+
 main = fn () effects(random, read_stdin, write_stdout) -> {
-    secret = random_int(1, 100);
-    try write_line(std_out, "Guess a number between 1 and 100:");
+    secret = random_int(low, high);
+    try write_line(std_out, "Guess a number between {low} and {high}:");
     loop {
-        line = match try read_line(std_in) {
-            some(text) -> text,
-            none -> break error("No guess provided")
-        };
+        line = try read_guess();
         match parse_int(line) {
-            ok(guess) -> if guess < 1 {
-                try write_line(std_out, "Your guess must be between 1 and 100")
-            } else if guess > 100 {
-                try write_line(std_out, "Your guess must be between 1 and 100")
-            } else if guess < secret {
-                try write_line(std_out, "Too low")
-            } else if guess > secret {
-                try write_line(std_out, "Too high")
-            } else {
+            ok(guess) -> if guess == secret {
                 break write_line(std_out, "Correct!")
+            } else {
+                try hint(guess, secret)
             },
             error(message) -> try write_line(std_out, message)
         }

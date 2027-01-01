@@ -204,7 +204,7 @@ fn invalid_result_handling_is_rejected_before_io() {
                 none -> error("end")
             };
             main = fn () effects(read_stdin) -> again();"#,
-            "cannot determine whether expression returns a result",
+            "result must be handled or propagated",
         ),
     ] {
         let mut input = io::Cursor::new(b"Ada\n");

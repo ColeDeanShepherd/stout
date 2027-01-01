@@ -52,6 +52,7 @@ pub(crate) enum TokenKind {
     Less,
     Greater,
     EqualEqual,
+    OrOr,
     Equals,
     Arrow,
     LeftParen,
@@ -59,6 +60,7 @@ pub(crate) enum TokenKind {
     LeftBrace,
     RightBrace,
     Comma,
+    Colon,
     Semicolon,
     End,
 }
@@ -139,6 +141,10 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>, String> {
                 })?;
                 TokenKind::Integer(value)
             }
+            '|' if matches!(lexer.chars.peek(), Some('|')) => {
+                lexer.advance();
+                TokenKind::OrOr
+            }
             '<' => TokenKind::Less,
             '>' => TokenKind::Greater,
             '=' if matches!(lexer.chars.peek(), Some('=')) => {
@@ -183,6 +189,7 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>, String> {
             '{' => TokenKind::LeftBrace,
             '}' => TokenKind::RightBrace,
             ',' => TokenKind::Comma,
+            ':' => TokenKind::Colon,
             ';' => TokenKind::Semicolon,
             _ => return Err(format!("unexpected character '{ch}' at {}", lexer.span(start))),
         };

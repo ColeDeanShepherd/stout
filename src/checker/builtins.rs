@@ -1,74 +1,60 @@
-use super::{Checker, Value};
-use crate::parser::Effect;
-
-pub(super) const BUILTINS: [(&str, Value<'static>); 8] = [
-    ("read_line", Value::ReadLine),
-    ("ok", Value::OkConstructor),
-    ("error", Value::ErrorConstructor),
-    ("std_in", Value::StdIn),
-    ("write_line", Value::WriteLine),
-    ("std_out", Value::StdOut),
-    ("parse_int", Value::ParseInt),
-    ("random_int", Value::RandomInt),
-];
+use super::types::Type;
+use super::Checker;
+use crate::ast::Effect;
+use crate::builtins::Builtin;
 
 impl<'a> Checker<'a> {
     pub(super) fn builtin_call(
-        function: Value<'a>,
-        args: &[Value<'a>],
+        builtin: Builtin,
+        args: &[Type<'a>],
         allowed: &[Effect],
-    ) -> Result<Value<'a>, String> {
-        match function {
-            Value::ReadLine => {
-                if args.len() != 1 {
-                    return Err(format!("read_line expects 1 argument, got {}", args.len()));
+    ) -> Result<Type<'a>, String> {
+        let name = builtin.name();
+        let arity = |expected: &str| Err(format!("{name} expects {expected}, got {}", args.len()));
+        let result = |success| Type::Result(Box::new(success));
+        // `Never` arguments come from recursive calls that are not yet typed.
+        match builtin {
+            Builtin::ReadLine => match args {
+                [Type::StdIn | Type::Never] => {
+                    Self::require(Effect::ReadStdin, allowed)?;
+                    Ok(result(Type::Option(Box::new(Type::String))))
                 }
-                if !matches!(args[0], Value::StdIn) {
-                    return Err("read_line expects std_in".to_owned());
-                }
-                Self::require(Effect::ReadStdin, allowed)?;
-                Ok(Value::Result(Box::new(Value::Option(Box::new(Value::String)))))
-            }
-            Value::WriteLine => {
-                if args.len() != 2 {
-                    return Err(format!("write_line expects 2 arguments, got {}", args.len()));
-                }
-                if !matches!((&args[0], &args[1]), (Value::StdOut, Value::String)) {
-                    if args.iter().any(|arg| matches!(arg, Value::Unknown)) {
-                        return Err("cannot determine argument types for write_line".to_owned());
-                    }
-                    return Err("write_line expects std_out and a string".to_owned());
-                }
-                Self::require(Effect::WriteStdout, allowed)?;
-                Ok(Value::Result(Box::new(Value::Unit)))
-            }
-            Value::ParseInt => match args {
-                [Value::String] => Ok(Value::Result(Box::new(Value::Integer))),
-                [_] => Err("parse_int expects a string".to_owned()),
-                _ => Err(format!("parse_int expects 1 argument, got {}", args.len())),
+                [_] => Err("read_line expects std_in".to_owned()),
+                _ => arity("1 argument"),
             },
-            Value::RandomInt => match args {
-                [Value::Integer, Value::Integer] => {
+            Builtin::WriteLine => match args {
+                [Type::StdOut | Type::Never, Type::String | Type::Never] => {
+                    Self::require(Effect::WriteStdout, allowed)?;
+                    Ok(result(Type::Nothing))
+                }
+                [_, _] => Err("write_line expects std_out and a string".to_owned()),
+                _ => arity("2 arguments"),
+            },
+            Builtin::ParseInt => match args {
+                [Type::String | Type::Never] => Ok(result(Type::Integer)),
+                [_] => Err("parse_int expects a string".to_owned()),
+                _ => arity("1 argument"),
+            },
+            Builtin::RandomInt => match args {
+                [Type::Integer | Type::Never, Type::Integer | Type::Never] => {
                     Self::require(Effect::Random, allowed)?;
-                    Ok(Value::Integer)
+                    Ok(Type::Integer)
                 }
                 [_, _] => Err("random_int expects two integers".to_owned()),
-                _ => Err(format!("random_int expects 2 arguments, got {}", args.len())),
+                _ => arity("2 arguments"),
             },
-            Value::OkConstructor => match args {
-                [] => Ok(Value::Result(Box::new(Value::Unit))),
-                [Value::Result(_)] => Err("ok cannot contain an unhandled result".to_owned()),
-                [Value::Unknown] => Err("cannot determine whether ok contains a result".to_owned()),
-                [value] => Ok(Value::Result(Box::new(value.clone()))),
-                _ => Err(format!("ok expects 0 or 1 argument, got {}", args.len())),
+            Builtin::Ok => match args {
+                [] => Ok(result(Type::Nothing)),
+                [Type::Result(_)] => Err("ok cannot contain an unhandled result".to_owned()),
+                [value] => Ok(result(value.clone())),
+                _ => arity("0 or 1 argument"),
             },
-            Value::ErrorConstructor => match args {
-                [Value::String] => Ok(Value::Result(Box::new(Value::Never))),
+            Builtin::Error => match args {
+                [Type::String | Type::Never] => Ok(result(Type::Never)),
                 [_] => Err("error expects a string".to_owned()),
-                _ => Err(format!("error expects 1 argument, got {}", args.len())),
+                _ => arity("1 argument"),
             },
-            Value::Unknown => Err("cannot determine effects of function call".to_owned()),
-            _ => Err("value is not a function".to_owned()),
+            Builtin::StdIn | Builtin::StdOut => Err("value is not a function".to_owned()),
         }
     }
 }
