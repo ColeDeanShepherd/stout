@@ -1,5 +1,6 @@
-use crate::lexer::{self, Token, TokenKind};
+use num_bigint::BigInt;
 
+use crate::lexer::{self, Token, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Effect {
@@ -28,7 +29,7 @@ pub(crate) enum Expr {
     Block { statements: Vec<Statement>, result: Box<Expr> },
     Try(Box<Expr>),
     Match { value: Box<Expr>, arms: Vec<MatchArm> },
-    Integer(i64),
+    Integer(BigInt),
     Compare(Comparison, Box<Expr>, Box<Expr>),
     If { condition: Box<Expr>, then: Box<Expr>, otherwise: Box<Expr> },
     Loop(Box<Expr>),

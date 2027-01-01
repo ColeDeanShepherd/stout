@@ -1,6 +1,8 @@
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 
+use num_bigint::{BigInt, BigUint};
+
 /// SplitMix64, seeded from the standard library's per-process hashing keys.
 /// Suitable for games, not for cryptography.
 pub(crate) struct Random(u64);
@@ -19,16 +21,15 @@ impl Random {
     }
 
     /// Returns a value in `low..=high`; `low` must not exceed `high`.
-    pub(crate) fn between(&mut self, low: i64, high: i64) -> i64 {
-        let Some(size) = high.abs_diff(low).checked_add(1) else {
-            return self.next() as i64;
-        };
-        // Rejecting the uneven tail avoids favoring some values.
-        let limit = u64::MAX - u64::MAX % size;
+    pub(crate) fn between(&mut self, low: &BigInt, high: &BigInt) -> BigInt {
+        let size = (high - low).magnitude() + 1u32;
+        let bits = size.bits();
+        // Rejecting values outside the range avoids favoring some of them.
         loop {
-            let value = self.next();
-            if value < limit {
-                return low.wrapping_add((value % size) as i64);
+            let words = (0..bits.div_ceil(32)).map(|_| self.next() as u32).collect();
+            let value = BigUint::new(words) >> (bits.div_ceil(32) * 32 - bits);
+            if value < size {
+                return low + BigInt::from(value);
             }
         }
     }
@@ -36,18 +37,26 @@ impl Random {
 
 #[cfg(test)]
 mod tests {
-    use super::Random;
+    use super::{BigInt, Random};
 
     #[test]
     fn stays_within_inclusive_bounds() {
         let mut random = Random(1);
+        let (low, high) = (BigInt::from(-1), BigInt::from(1));
         let mut seen = [false; 3];
         for _ in 0..100 {
-            let value = random.between(-1, 1);
-            seen[(value + 1) as usize] = true;
+            let value = random.between(&low, &high);
+            let index = (-1..=1).position(|n| value == BigInt::from(n)).unwrap();
+            seen[index] = true;
         }
         assert_eq!(seen, [true; 3]);
-        assert_eq!(random.between(7, 7), 7);
-        random.between(i64::MIN, i64::MAX);
+        assert_eq!(random.between(&high, &high), high);
+
+        let high = BigInt::from(1) << 200;
+        let low = -&high;
+        for _ in 0..100 {
+            let value = random.between(&low, &high);
+            assert!(low <= value && value <= high);
+        }
     }
 }

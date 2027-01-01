@@ -2,6 +2,10 @@ use std::fmt;
 use std::iter::Peekable;
 use std::str::Chars;
 
+use num_bigint::BigInt;
+
+use crate::integer;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Position {
     // Byte offsets are zero-based; line and Unicode-scalar column numbers are one-based.
@@ -44,7 +48,7 @@ pub(crate) enum TokenKind {
     Else,
     Loop,
     Break,
-    Integer(i64),
+    Integer(BigInt),
     Less,
     Greater,
     EqualEqual,
@@ -130,7 +134,7 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>, String> {
                     literal.push(next);
                     lexer.advance();
                 }
-                let value = literal.parse().map_err(|_| {
+                let value = integer::parse(&literal).ok_or_else(|| {
                     format!("invalid integer '{literal}' at {}", lexer.span(start))
                 })?;
                 TokenKind::Integer(value)

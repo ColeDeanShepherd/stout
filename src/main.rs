@@ -3,6 +3,7 @@ mod checker;
 mod effects_tests;
 #[cfg(test)]
 mod guess_tests;
+mod integer;
 mod interpreter;
 mod lexer;
 mod parser;

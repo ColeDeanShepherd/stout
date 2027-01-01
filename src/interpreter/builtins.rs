@@ -1,4 +1,5 @@
 use super::{Interpreter, Value};
+use crate::integer;
 
 pub(super) fn bindings() -> impl Iterator<Item = (String, Value)> {
     [
@@ -60,16 +61,15 @@ impl Interpreter<'_> {
             }
             Value::ParseInt => match args.as_slice() {
                 [Value::String(text)] => Ok(Value::Result(
-                    text.trim()
-                        .parse()
+                    integer::parse(text.trim())
                         .map(|value| Box::new(Value::Integer(value)))
-                        .map_err(|_| format!("'{text}' is not a valid whole number")),
+                        .ok_or_else(|| format!("'{text}' is not a valid whole number")),
                 )),
                 _ => Err("parse_int expects a string".to_owned()),
             },
             Value::RandomInt => match args.as_slice() {
                 [Value::Integer(low), Value::Integer(high)] if low <= high => {
-                    Ok(Value::Integer((self.random)(*low, *high)))
+                    Ok(Value::Integer((self.random)(low, high)))
                 }
                 [Value::Integer(low), Value::Integer(high)] => {
                     Err(format!("random_int range is empty: {low} to {high}"))

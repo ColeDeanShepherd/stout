@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Write};
 
+use num_bigint::BigInt;
+
 use crate::checker;
 use crate::parser::{self, Comparison, Expr, Statement, StringPart, Variant};
 use crate::random::Random;
@@ -22,7 +24,7 @@ enum Value {
     Option(Option<Box<Value>>),
     OkConstructor,
     ErrorConstructor,
-    Integer(i64),
+    Integer(BigInt),
     Boolean(bool),
     ParseInt,
     RandomInt,
@@ -41,7 +43,7 @@ macro_rules! evaluate {
 }
 
 /// Returns an integer in an inclusive, non-empty range.
-pub(crate) type RandomSource<'a> = dyn FnMut(i64, i64) -> i64 + 'a;
+pub(crate) type RandomSource<'a> = dyn FnMut(&BigInt, &BigInt) -> BigInt + 'a;
 
 struct Interpreter<'a> {
     bindings: HashMap<String, Value>,
@@ -132,7 +134,7 @@ impl Interpreter<'_> {
                 }
                 self.evaluate(&arm.expression, &scope)
             }
-            Expr::Integer(value) => Ok(Value::Integer(*value)),
+            Expr::Integer(value) => Ok(Value::Integer(value.clone())),
             Expr::Compare(comparison, left, right) => {
                 let left = evaluate!(self.evaluate(left, locals));
                 let right = evaluate!(self.evaluate(right, locals));

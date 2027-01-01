@@ -6,8 +6,8 @@ fn play(input: &str) -> (Result<(), String>, String) {
     let mut stdin = input.as_bytes();
     let mut stdout = Vec::new();
     let result = run_with_random(GAME, &mut stdin, &mut stdout, &mut |low, high| {
-        assert_eq!((low, high), (1, 100));
-        42
+        assert_eq!((low, high), (&1.into(), &100.into()));
+        42.into()
     });
     (result, String::from_utf8(stdout).unwrap())
 }
@@ -24,6 +24,37 @@ fn plays_until_the_guess_is_correct() {
         output,
         "Guess a number between 1 and 100:\nToo low\nToo high\n'abc' is not a valid whole number\nCorrect!\n"
     );
+}
+
+#[test]
+fn rejects_guesses_outside_the_range() {
+    let (result, output) = play("0\n101\n-99999999999999999999\n99999999999999999999\n1\n100\n42\n");
+    result.unwrap();
+    let rejected = "Your guess must be between 1 and 100\n".repeat(4);
+    assert_eq!(
+        output,
+        format!("Guess a number between 1 and 100:\n{rejected}Too low\nToo high\nCorrect!\n")
+    );
+}
+
+#[test]
+fn integers_have_arbitrary_precision() {
+    let source = r#"
+        main = fn () effects(write_stdout) -> match parse_int("+18446744073709551617") {
+            ok(value) -> if value == 18446744073709551617 {
+                match parse_int("1_000") {
+                    ok(v) -> write_line(std_out, "accepted separator"),
+                    error(message) -> write_line(std_out, message)
+                }
+            } else {
+                error("wrong value")
+            },
+            error(message) -> error(message)
+        };
+    "#;
+    let mut stdout = Vec::new();
+    run(source, &mut std::io::empty(), &mut stdout).unwrap();
+    assert_eq!(stdout, b"'1_000' is not a valid whole number\n");
 }
 
 #[test]
