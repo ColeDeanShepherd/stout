@@ -9,10 +9,14 @@ pub(crate) enum Builtin {
     Error,
     ParseInt,
     RandomInt,
+    Append,
+    Get,
+    Remove,
+    Length,
 }
 
 impl Builtin {
-    pub(crate) const ALL: [Builtin; 8] = [
+    pub(crate) const ALL: [Builtin; 12] = [
         Builtin::StdIn,
         Builtin::StdOut,
         Builtin::ReadLine,
@@ -21,6 +25,10 @@ impl Builtin {
         Builtin::Error,
         Builtin::ParseInt,
         Builtin::RandomInt,
+        Builtin::Append,
+        Builtin::Get,
+        Builtin::Remove,
+        Builtin::Length,
     ];
 
     pub(crate) fn name(self) -> &'static str {
@@ -33,6 +41,10 @@ impl Builtin {
             Builtin::Error => "error",
             Builtin::ParseInt => "parse_int",
             Builtin::RandomInt => "random_int",
+            Builtin::Append => "append",
+            Builtin::Get => "get",
+            Builtin::Remove => "remove",
+            Builtin::Length => "length",
         }
     }
 }

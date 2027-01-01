@@ -4,7 +4,7 @@ use num_bigint::BigInt;
 
 use super::types::{Local, Locals, Type};
 use super::Checker;
-use crate::ast::{Effect, Expr, Statement, StringPart};
+use crate::ast::{Comparison, Effect, Expr, Statement, StringPart};
 
 impl<'a> Checker<'a> {
     pub(super) fn expression(
@@ -29,11 +29,20 @@ impl<'a> Checker<'a> {
             }
             Expr::Call(callee, args) => self.call(callee, args, allowed, locals),
             Expr::Block { statements, result } => self.block(statements, result, allowed, locals),
-            Expr::Compare(_, left, right) => {
+            Expr::NewList(element) => {
+                Ok(Type::List { element: Box::new(Type::from(element)), mutable: true })
+            }
+            Expr::Compare(comparison, left, right) => {
                 let left = self.expression(left, allowed, locals)?;
                 let right = self.expression(right, allowed, locals)?;
-                if left.is_integer() && right.is_integer() {
+                let integers = left.is_integer() && right.is_integer();
+                let strings = *comparison == Comparison::Equal
+                    && left.fits(&Type::String)
+                    && right.fits(&Type::String);
+                if integers || strings {
                     Ok(Type::Boolean)
+                } else if *comparison == Comparison::Equal {
+                    Err("'==' expects two integers or two strings".to_owned())
                 } else {
                     Err("comparison expects two integers".to_owned())
                 }
@@ -44,6 +53,9 @@ impl<'a> Checker<'a> {
             }
             Expr::Match { value, arms } => self.match_expression(value, arms, allowed, locals),
             Expr::Loop(body) => self.loop_expression(body, allowed, locals),
+            Expr::For { index, item, list, body } => {
+                self.for_expression(index.as_deref(), item, list, body, allowed, locals)
+            }
             Expr::Break(value) => self.break_expression(value.as_deref(), allowed, locals),
             Expr::Try(value) => self.try_expression(value, allowed, locals),
         }

@@ -16,6 +16,7 @@ impl Interpreter<'_> {
             Expr::Ident(name) => Ok(self.lookup(name, locals)?.clone()),
             Expr::String(value) => Ok(Value::String(value.clone())),
             Expr::Integer(value) => Ok(Value::Integer(value.clone())),
+            Expr::NewList(_) => Ok(Value::List(Default::default())),
             Expr::Interpolated(parts) => self.interpolate(parts, locals),
             Expr::Function(function) => Ok(Value::Function {
                 function: Rc::clone(function),
@@ -51,13 +52,16 @@ impl Interpreter<'_> {
             Expr::Compare(comparison, left, right) => {
                 let left = self.evaluate(left, locals)?;
                 let right = self.evaluate(right, locals)?;
-                let (Value::Integer(left), Value::Integer(right)) = (left, right) else {
-                    return Err(Exit::Fault("comparison expects two integers".to_owned()));
-                };
-                Ok(Value::Boolean(match comparison {
-                    Comparison::Less => left < right,
-                    Comparison::Greater => left > right,
-                    Comparison::Equal => left == right,
+                Ok(Value::Boolean(match (comparison, left, right) {
+                    (Comparison::Less, Value::Integer(left), Value::Integer(right)) => left < right,
+                    (Comparison::Greater, Value::Integer(left), Value::Integer(right)) => {
+                        left > right
+                    }
+                    (Comparison::Equal, Value::Integer(left), Value::Integer(right)) => {
+                        left == right
+                    }
+                    (Comparison::Equal, Value::String(left), Value::String(right)) => left == right,
+                    _ => return Err(Exit::Fault("values cannot be compared".to_owned())),
                 }))
             }
             Expr::Arithmetic(operator, left, right) => {
@@ -83,17 +87,9 @@ impl Interpreter<'_> {
                 let value = self.evaluate(value, locals)?;
                 self.evaluate_match(value, arms, locals, tail)
             }
-            Expr::Loop(body) => {
-                let outer = std::mem::replace(&mut self.break_is_tail, tail);
-                let outcome = loop {
-                    match self.evaluate(body, locals) {
-                        Ok(_) => {}
-                        Err(Exit::Break(value)) => break Ok(value),
-                        Err(exit) => break Err(exit),
-                    }
-                };
-                self.break_is_tail = outer;
-                outcome
+            Expr::Loop(body) => self.evaluate_loop(body, locals, tail),
+            Expr::For { index, item, list, body } => {
+                self.evaluate_for(index.as_deref(), item, list, body, locals)
             }
             Expr::Break(value) => {
                 let value = match value {

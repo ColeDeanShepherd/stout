@@ -41,7 +41,7 @@ impl<'a> Checker<'a> {
                     ));
                 }
                 for (arg, parameter) in args.iter().zip(parameters) {
-                    if !arg.fits(&parameter.type_name) {
+                    if !arg.fits(&Type::from(&parameter.type_name)) {
                         return Err(format!(
                             "argument '{}' does not match its declared type",
                             parameter.name
@@ -145,11 +145,14 @@ impl<'a> Checker<'a> {
         if used_try && !matches!(result, Type::Result(_) | Type::Never) {
             return Err("function using try must return a result".to_owned());
         }
-        match &function.return_type {
-            Some(declared) if result.fits(declared) => Ok(Type::from(declared)),
-            Some(_) => Err("function body does not match its declared return type".to_owned()),
-            None => Ok(result),
+        let Some(declared) = &function.return_type else {
+            return Ok(result);
+        };
+        let declared = Type::from(declared);
+        if !result.fits(&declared) {
+            return Err("function body does not match its declared return type".to_owned());
         }
+        Ok(declared)
     }
 
     /// Checks a function body with its parameters in scope.

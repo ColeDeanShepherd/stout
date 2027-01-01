@@ -123,6 +123,34 @@ impl<'a> Checker<'a> {
         Ok(broken_with.unwrap_or(Type::Never))
     }
 
+    pub(super) fn for_expression(
+        &mut self,
+        index: Option<&'a str>,
+        item: &'a str,
+        list: &'a Expr,
+        body: &'a Expr,
+        allowed: &[Effect],
+        locals: &Locals<'a>,
+    ) -> Result<Type<'a>, String> {
+        let element = match self.expression(list, allowed, locals)? {
+            Type::List { element, .. } => *element,
+            Type::Never => Type::Never,
+            _ => return Err("for expects a list".to_owned()),
+        };
+        self.results.require_handled("loop")?;
+        let mut scope = locals.clone();
+        if let Some(index) = index {
+            scope.insert(index, self.local(index, Type::Integer));
+        }
+        scope.insert(item, self.local(item, element));
+        // The loop itself produces nothing, so `break` may not carry anything else.
+        self.loops.push(Some(Type::Nothing));
+        let body = self.expression(body, allowed, &scope);
+        self.loops.pop();
+        Self::require_discardable(&body?)?;
+        Ok(Type::Nothing)
+    }
+
     pub(super) fn break_expression(
         &mut self,
         value: Option<&'a Expr>,

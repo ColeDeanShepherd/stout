@@ -91,6 +91,12 @@ impl Parser {
     fn primary(&mut self) -> Result<Expr, String> {
         let token = self.take();
         match token.kind {
+            TokenKind::Ident(name) if name == "MutableList" => {
+                let element = self.element_type()?;
+                self.expect(TokenKind::LeftParen)?;
+                self.expect(TokenKind::RightParen)?;
+                Ok(Expr::NewList(element))
+            }
             TokenKind::Ident(name) => Ok(Expr::Ident(name)),
             TokenKind::String(value) => strings::parse_string(&value, token.span),
             TokenKind::Integer(value) => Ok(Expr::Integer(value)),
@@ -107,6 +113,7 @@ impl Parser {
                 self.expect(TokenKind::LeftBrace)?;
                 Ok(Expr::Loop(Box::new(self.block()?)))
             }
+            TokenKind::For => self.for_expression(),
             TokenKind::Break => self.break_expression(),
             TokenKind::Try => Ok(Expr::Try(Box::new(self.term()?))),
             kind => Err(format!("expected expression, found {kind:?} at {}", token.span)),
@@ -158,8 +165,20 @@ impl Parser {
             "Nothing" => Ok(TypeName::Nothing),
             "Result" => Ok(TypeName::Result(Box::new(self.type_argument()?))),
             "Option" => Ok(TypeName::Option(Box::new(self.type_argument()?))),
+            "List" => Ok(TypeName::List(Box::new(self.element_type()?))),
+            "MutableList" => Ok(TypeName::MutableList(Box::new(self.element_type()?))),
             _ => Err(format!("unknown type '{name}' at {span}")),
         }
+    }
+
+    /// A list's type argument. Results are excluded so none can go unhandled in one.
+    fn element_type(&mut self) -> Result<TypeName, String> {
+        let span = self.tokens[self.position].span;
+        let element = self.type_argument()?;
+        if element.contains_result() {
+            return Err(format!("lists cannot hold results at {span}"));
+        }
+        Ok(element)
     }
 
     fn type_argument(&mut self) -> Result<TypeName, String> {
@@ -179,6 +198,25 @@ impl Parser {
             _ => Some(Box::new(self.expression()?)),
         };
         Ok(Expr::Break(value))
+    }
+
+    /// Parses the rest of `for item in list` or `for index, item in list`.
+    fn for_expression(&mut self) -> Result<Expr, String> {
+        let mut item = self.identifier("loop binding")?;
+        let mut index = None;
+        let span = self.tokens[self.position].span;
+        if self.take_if(TokenKind::Comma) {
+            let second = self.identifier("loop binding")?;
+            if second == item {
+                return Err(format!("duplicate loop binding '{item}' at {span}"));
+            }
+            index = Some(std::mem::replace(&mut item, second));
+        }
+        self.expect(TokenKind::In)?;
+        let list = self.expression()?;
+        self.expect(TokenKind::LeftBrace)?;
+        let body = self.block()?;
+        Ok(Expr::For { index, item, list: Box::new(list), body: Box::new(body) })
     }
 
     fn if_expression(&mut self) -> Result<Expr, String> {

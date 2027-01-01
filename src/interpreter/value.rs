@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -7,6 +8,9 @@ use crate::ast::Function;
 use crate::builtins::Builtin;
 
 pub(super) type Locals = HashMap<String, Value>;
+
+/// Copies of a list share its items, so changes are visible through each.
+pub(super) type List = Rc<RefCell<Vec<Value>>>;
 
 #[derive(Clone)]
 pub(super) enum Value {
@@ -18,6 +22,7 @@ pub(super) enum Value {
     StdOut,
     Result(Result<Box<Value>, String>),
     Option(Option<Box<Value>>),
+    List(List),
     Builtin(Builtin),
     Function { function: Rc<Function>, locals: Locals },
 }

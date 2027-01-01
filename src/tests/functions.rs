@@ -93,7 +93,7 @@ fn checks_signatures_before_running() {
         (
             "fn (x: Int) -> if x == 0 { \"done\" } else { if f(0) == 1 { \"a\" } else { \"b\" } }",
             "f(1)",
-            "comparison expects two integers",
+            "'==' expects two integers or two strings",
         ),
         ("fn (x: Int, x: Int): Int -> x", "f(1, 2)", "duplicate parameter 'x'"),
         ("fn (x: Number): Int -> x", "f(1)", "unknown type 'Number'"),

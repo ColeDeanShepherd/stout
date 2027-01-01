@@ -11,6 +11,8 @@ use value::{Locals, Value};
 mod arithmetic;
 mod builtins;
 mod evaluate;
+mod lists;
+mod loops;
 mod value;
 
 /// Returns an integer in an inclusive, non-empty range.

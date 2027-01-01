@@ -24,6 +24,7 @@ pub(super) enum Type<'a> {
     StdOut,
     Result(Box<Type<'a>>),
     Option(Box<Type<'a>>),
+    List { element: Box<Type<'a>>, mutable: bool },
     Builtin(Builtin),
     Function { function: &'a Function, locals: Locals<'a> },
     /// An expression that never produces a value, such as `break`.
@@ -36,6 +37,10 @@ impl PartialEq for Type<'_> {
             (Type::Result(left), Type::Result(right))
             | (Type::Option(left), Type::Option(right)) => left == right,
             (Type::Builtin(left), Type::Builtin(right)) => left == right,
+            (
+                Type::List { element: left, mutable: left_mutable },
+                Type::List { element: right, mutable: right_mutable },
+            ) => left_mutable == right_mutable && left == right,
             (Type::Function { function, .. }, Type::Function { function: other, .. }) => {
                 std::ptr::eq(*function, *other)
             }
@@ -64,6 +69,12 @@ impl<'a> From<&TypeName> for Type<'a> {
             TypeName::Nothing => Type::Nothing,
             TypeName::Result(success) => Type::Result(Box::new(Type::from(success.as_ref()))),
             TypeName::Option(value) => Type::Option(Box::new(Type::from(value.as_ref()))),
+            TypeName::List(element) => {
+                Type::List { element: Box::new(Type::from(element.as_ref())), mutable: false }
+            }
+            TypeName::MutableList(element) => {
+                Type::List { element: Box::new(Type::from(element.as_ref())), mutable: true }
+            }
         }
     }
 }
@@ -78,16 +89,36 @@ impl<'a> Type<'a> {
     }
 
     /// Whether a value of this type can be used where `expected` is declared.
-    pub(super) fn fits(&self, expected: &TypeName) -> bool {
+    pub(super) fn fits(&self, expected: &Type) -> bool {
         match (self, expected) {
             (Type::Never, _)
-            | (Type::Integer | Type::NonZero, TypeName::Int)
-            | (Type::NonZero, TypeName::NonZero)
-            | (Type::String, TypeName::String)
-            | (Type::Boolean, TypeName::Bool)
-            | (Type::Nothing, TypeName::Nothing) => true,
-            (Type::Result(found), TypeName::Result(expected))
-            | (Type::Option(found), TypeName::Option(expected)) => found.fits(expected),
+            | (Type::Integer | Type::NonZero, Type::Integer)
+            | (Type::NonZero, Type::NonZero)
+            | (Type::String, Type::String)
+            | (Type::Boolean, Type::Boolean)
+            | (Type::Nothing, Type::Nothing) => true,
+            (Type::Result(found), Type::Result(expected))
+            | (Type::Option(found), Type::Option(expected)) => found.fits(expected),
+            // Anything could be appended to a mutable list, so its element type must match.
+            (
+                Type::List { element: found, mutable: true },
+                Type::List { element: expected, mutable: true },
+            ) => found == expected,
+            (Type::List { element: found, .. }, Type::List { element: expected, mutable: false }) => {
+                found.fits(expected)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether using a value of this type could change a list.
+    pub(super) fn can_mutate(&self) -> bool {
+        match self {
+            Type::List { element, mutable } => *mutable || element.can_mutate(),
+            Type::Option(inner) | Type::Result(inner) => inner.can_mutate(),
+            Type::Function { locals, .. } => {
+                locals.values().any(|local| local.found.can_mutate())
+            }
             _ => false,
         }
     }
@@ -108,6 +139,17 @@ impl<'a> Type<'a> {
             }
             (Type::Option(left), Type::Option(right)) => {
                 Some(Type::Option(Box::new(left.merge(*right)?)))
+            }
+            (
+                Type::List { element: left, mutable: left_mutable },
+                Type::List { element: right, mutable: right_mutable },
+            ) => {
+                if left_mutable && right_mutable && left == right {
+                    Some(Type::List { element: left, mutable: true })
+                } else {
+                    let element = Box::new(left.merge(*right)?);
+                    Some(Type::List { element, mutable: false })
+                }
             }
             (Type::Builtin(left), Type::Builtin(right)) if left == right => {
                 Some(Type::Builtin(left))

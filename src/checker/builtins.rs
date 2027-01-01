@@ -1,5 +1,5 @@
 use super::types::Type;
-use super::Checker;
+use super::{lists, Checker};
 use crate::ast::Effect;
 use crate::builtins::Builtin;
 
@@ -54,6 +54,9 @@ impl<'a> Checker<'a> {
                 [_] => Err("error expects a string".to_owned()),
                 _ => arity("1 argument"),
             },
+            Builtin::Append | Builtin::Get | Builtin::Remove | Builtin::Length => {
+                lists::builtin_call(builtin, args)
+            }
             Builtin::StdIn | Builtin::StdOut => Err("value is not a function".to_owned()),
         }
     }

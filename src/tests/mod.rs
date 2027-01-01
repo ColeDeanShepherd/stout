@@ -4,5 +4,7 @@ mod arithmetic;
 mod effects;
 mod functions;
 mod guessing_game;
+mod loops;
 mod programs;
 mod results;
+mod todo;

@@ -13,6 +13,7 @@ mod builtins;
 mod control_flow;
 mod expressions;
 mod functions;
+mod lists;
 mod narrowing;
 mod results;
 mod types;
@@ -97,6 +98,10 @@ impl<'a> Checker<'a> {
             Type::Result(_) => return Err("top-level bindings cannot hold a result".to_owned()),
             Type::Never => return Err(format!("cannot determine type of binding '{name}'")),
             _ => {}
+        }
+        // Shared mutable state would let any function change it without declaring so.
+        if found.can_mutate() {
+            return Err(format!("top-level binding '{name}' cannot hold a mutable list"));
         }
         self.resolving.remove(name);
         self.global_types.insert(name, found.clone());

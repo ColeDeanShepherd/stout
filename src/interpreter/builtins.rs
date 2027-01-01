@@ -1,4 +1,4 @@
-use super::{Interpreter, Value};
+use super::{lists, Interpreter, Value};
 use crate::builtins::Builtin;
 use crate::integer;
 
@@ -25,6 +25,9 @@ impl Interpreter<'_> {
             (Builtin::Ok, []) => Ok(Value::Result(Ok(Box::new(Value::Nothing)))),
             (Builtin::Ok, [value]) => Ok(Value::Result(Ok(Box::new(value.clone())))),
             (Builtin::Error, [Value::String(error)]) => Ok(Value::Result(Err(error.clone()))),
+            (Builtin::Append | Builtin::Get | Builtin::Remove | Builtin::Length, args) => {
+                lists::call(builtin, args)
+            }
             _ => Err(format!("invalid arguments for {}", builtin.name())),
         }
     }

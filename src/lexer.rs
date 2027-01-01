@@ -47,6 +47,8 @@ pub(crate) enum TokenKind {
     If,
     Else,
     Loop,
+    For,
+    In,
     Break,
     Integer(BigInt),
     Less,
@@ -128,6 +130,8 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>, String> {
                     "if" => TokenKind::If,
                     "else" => TokenKind::Else,
                     "loop" => TokenKind::Loop,
+                    "for" => TokenKind::For,
+                    "in" => TokenKind::In,
                     "break" => TokenKind::Break,
                     _ => TokenKind::Ident(ident),
                 }
