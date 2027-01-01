@@ -11,12 +11,15 @@ impl<'a> Checker<'a> {
         allowed: &[Effect],
         locals: &Locals<'a>,
     ) -> Result<Type<'a>, String> {
+        let condition_expression = condition;
         let condition = self.expression(condition, allowed, locals)?;
         if !matches!(condition, Type::Boolean | Type::Never) {
             return Err("if condition must be a comparison".to_owned());
         }
-        let (then, otherwise) = self.branches([then, otherwise], |checker, branch| {
-            checker.expression(branch, allowed, locals)
+        let branches = [(then, true), (otherwise, false)];
+        let (then, otherwise) = self.branches(branches, |checker, (branch, outcome)| {
+            let scope = checker.narrow(condition_expression, outcome, locals)?;
+            checker.expression(branch, allowed, &scope)
         })?;
         then.merge(otherwise)
             .ok_or_else(|| "if branches must return compatible values".to_owned())
@@ -29,10 +32,13 @@ impl<'a> Checker<'a> {
         allowed: &[Effect],
         locals: &Locals<'a>,
     ) -> Result<Type<'a>, String> {
+        let left_expression = left;
         let left = self.expression(left, allowed, locals)?;
+        // The right side only runs when the left is false.
+        let scope = self.narrow(left_expression, false, locals)?;
         // The right side may be skipped, so results it handles remain pending.
         let skipped = self.results.snapshot();
-        let right = self.expression(right, allowed, locals)?;
+        let right = self.expression(right, allowed, &scope)?;
         self.results.join(skipped);
         match (left, right) {
             // `Never` covers a side such as `break`, which leaves instead of answering.

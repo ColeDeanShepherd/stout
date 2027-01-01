@@ -53,6 +53,11 @@ pub(crate) enum TokenKind {
     Greater,
     EqualEqual,
     OrOr,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
     Equals,
     Arrow,
     LeftParen,
@@ -184,6 +189,11 @@ pub(crate) fn tokenize(source: &str) -> Result<Vec<Token>, String> {
                 lexer.advance();
                 TokenKind::Arrow
             }
+            '+' => TokenKind::Plus,
+            '-' => TokenKind::Minus,
+            '*' => TokenKind::Star,
+            '/' => TokenKind::Slash,
+            '%' => TokenKind::Percent,
             '(' => TokenKind::LeftParen,
             ')' => TokenKind::RightParen,
             '{' => TokenKind::LeftBrace,

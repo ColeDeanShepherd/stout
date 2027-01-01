@@ -1,10 +1,9 @@
 use std::rc::Rc;
 
-use crate::ast::{
-    Comparison, Effect, Expr, Function, MatchArm, Parameter, Statement, TypeName, Variant,
-};
+use crate::ast::{Effect, Expr, Function, MatchArm, Parameter, Statement, TypeName, Variant};
 use crate::lexer::{self, Token, TokenKind};
 
+mod operators;
 mod strings;
 
 struct Parser {
@@ -70,27 +69,6 @@ impl Parser {
         Ok(bindings)
     }
 
-    fn expression(&mut self) -> Result<Expr, String> {
-        let mut expression = self.comparison()?;
-        while self.take_if(TokenKind::OrOr) {
-            expression = Expr::Or(Box::new(expression), Box::new(self.comparison()?));
-        }
-        Ok(expression)
-    }
-
-    fn comparison(&mut self) -> Result<Expr, String> {
-        let left = self.term()?;
-        let comparison = match self.current() {
-            TokenKind::Less => Comparison::Less,
-            TokenKind::Greater => Comparison::Greater,
-            TokenKind::EqualEqual => Comparison::Equal,
-            _ => return Ok(left),
-        };
-        self.take();
-        let right = self.term()?;
-        Ok(Expr::Compare(comparison, Box::new(left), Box::new(right)))
-    }
-
     /// A primary expression followed by any number of calls.
     fn term(&mut self) -> Result<Expr, String> {
         let mut expression = self.primary()?;
@@ -116,6 +94,11 @@ impl Parser {
             TokenKind::Ident(name) => Ok(Expr::Ident(name)),
             TokenKind::String(value) => strings::parse_string(&value, token.span),
             TokenKind::Integer(value) => Ok(Expr::Integer(value)),
+            TokenKind::LeftParen => {
+                let expression = self.expression()?;
+                self.expect(TokenKind::RightParen)?;
+                Ok(expression)
+            }
             TokenKind::LeftBrace => self.block(),
             TokenKind::Fn => self.function(),
             TokenKind::If => self.if_expression(),
@@ -169,6 +152,7 @@ impl Parser {
         let name = self.identifier("type name")?;
         match name.as_str() {
             "Int" => Ok(TypeName::Int),
+            "NonZero" => Ok(TypeName::NonZero),
             "String" => Ok(TypeName::String),
             "Bool" => Ok(TypeName::Bool),
             "Nothing" => Ok(TypeName::Nothing),

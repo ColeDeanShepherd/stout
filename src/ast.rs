@@ -38,6 +38,29 @@ pub(crate) enum Expr {
     Loop(Box<Expr>),
     Break(Option<Box<Expr>>),
     Try(Box<Expr>),
+    Arithmetic(Operator, Box<Expr>, Box<Expr>),
+    Negate(Box<Expr>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Operator {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Remainder,
+}
+
+impl Operator {
+    pub(crate) fn symbol(self) -> char {
+        match self {
+            Operator::Add => '+',
+            Operator::Subtract => '-',
+            Operator::Multiply => '*',
+            Operator::Divide => '/',
+            Operator::Remainder => '%',
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -59,6 +82,7 @@ pub(crate) struct Parameter {
 #[derive(Debug)]
 pub(crate) enum TypeName {
     Int,
+    NonZero,
     String,
     Bool,
     Nothing,

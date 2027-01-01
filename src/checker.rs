@@ -8,10 +8,12 @@ use functions::FunctionState;
 use results::ResultTracker;
 use types::{Locals, Type};
 
+mod arithmetic;
 mod builtins;
 mod control_flow;
 mod expressions;
 mod functions;
+mod narrowing;
 mod results;
 mod types;
 

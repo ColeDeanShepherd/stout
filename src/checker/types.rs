@@ -16,6 +16,8 @@ pub(super) struct Local<'a> {
 pub(super) enum Type<'a> {
     String,
     Integer,
+    /// An integer known not to be zero, usable wherever an integer is.
+    NonZero,
     Boolean,
     Nothing,
     StdIn,
@@ -56,6 +58,7 @@ impl<'a> From<&TypeName> for Type<'a> {
     fn from(name: &TypeName) -> Self {
         match name {
             TypeName::Int => Type::Integer,
+            TypeName::NonZero => Type::NonZero,
             TypeName::String => Type::String,
             TypeName::Bool => Type::Boolean,
             TypeName::Nothing => Type::Nothing,
@@ -66,11 +69,20 @@ impl<'a> From<&TypeName> for Type<'a> {
 }
 
 impl<'a> Type<'a> {
+    pub(super) fn is_integer(&self) -> bool {
+        matches!(self, Type::Integer | Type::NonZero | Type::Never)
+    }
+
+    pub(super) fn is_nonzero(&self) -> bool {
+        matches!(self, Type::NonZero | Type::Never)
+    }
+
     /// Whether a value of this type can be used where `expected` is declared.
     pub(super) fn fits(&self, expected: &TypeName) -> bool {
         match (self, expected) {
             (Type::Never, _)
-            | (Type::Integer, TypeName::Int)
+            | (Type::Integer | Type::NonZero, TypeName::Int)
+            | (Type::NonZero, TypeName::NonZero)
             | (Type::String, TypeName::String)
             | (Type::Boolean, TypeName::Bool)
             | (Type::Nothing, TypeName::Nothing) => true,
@@ -85,7 +97,8 @@ impl<'a> Type<'a> {
         match (self, other) {
             (Type::Never, found) | (found, Type::Never) => Some(found),
             (Type::String, Type::String) => Some(Type::String),
-            (Type::Integer, Type::Integer) => Some(Type::Integer),
+            (Type::NonZero, Type::NonZero) => Some(Type::NonZero),
+            (Type::Integer | Type::NonZero, Type::Integer | Type::NonZero) => Some(Type::Integer),
             (Type::Boolean, Type::Boolean) => Some(Type::Boolean),
             (Type::Nothing, Type::Nothing) => Some(Type::Nothing),
             (Type::StdIn, Type::StdIn) => Some(Type::StdIn),

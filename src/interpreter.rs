@@ -8,6 +8,7 @@ use crate::random::Random;
 use crate::{checker, parser};
 use value::{Locals, Value};
 
+mod arithmetic;
 mod builtins;
 mod evaluate;
 mod value;

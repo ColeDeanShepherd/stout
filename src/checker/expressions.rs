@@ -1,5 +1,7 @@
 use std::collections::HashSet;
 
+use num_bigint::BigInt;
+
 use super::types::{Local, Locals, Type};
 use super::Checker;
 use crate::ast::{Effect, Expr, Statement, StringPart};
@@ -14,7 +16,12 @@ impl<'a> Checker<'a> {
         match expression {
             Expr::Ident(name) => self.lookup(name, locals),
             Expr::String(_) => Ok(Type::String),
-            Expr::Integer(_) => Ok(Type::Integer),
+            Expr::Integer(value) if *value == BigInt::ZERO => Ok(Type::Integer),
+            Expr::Integer(_) => Ok(Type::NonZero),
+            Expr::Arithmetic(operator, left, right) => {
+                self.arithmetic(*operator, left, right, allowed, locals)
+            }
+            Expr::Negate(value) => self.negate(value, allowed, locals),
             Expr::Interpolated(parts) => self.interpolation(parts, locals),
             Expr::Function(function) => {
                 self.pending.push((function, locals.clone()));
@@ -25,9 +32,10 @@ impl<'a> Checker<'a> {
             Expr::Compare(_, left, right) => {
                 let left = self.expression(left, allowed, locals)?;
                 let right = self.expression(right, allowed, locals)?;
-                match (left, right) {
-                    (Type::Integer | Type::Never, Type::Integer | Type::Never) => Ok(Type::Boolean),
-                    _ => Err("comparison expects two integers".to_owned()),
+                if left.is_integer() && right.is_integer() {
+                    Ok(Type::Boolean)
+                } else {
+                    Err("comparison expects two integers".to_owned())
                 }
             }
             Expr::Or(left, right) => self.or_expression(left, right, allowed, locals),
@@ -66,7 +74,8 @@ impl<'a> Checker<'a> {
                 continue;
             };
             match self.lookup(name, locals)? {
-                Type::String | Type::Integer | Type::Never => {}
+                Type::String => {}
+                found if found.is_integer() => {}
                 _ => {
                     return Err(format!("interpolation binding '{name}' is not a string or integer"));
                 }

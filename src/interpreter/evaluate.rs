@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use super::value::{Exit, Locals, Value};
-use super::Interpreter;
+use super::{arithmetic, Interpreter};
 use crate::ast::{Comparison, Expr, MatchArm, Statement, StringPart, Variant};
 
 impl Interpreter<'_> {
@@ -60,6 +60,15 @@ impl Interpreter<'_> {
                     Comparison::Equal => left == right,
                 }))
             }
+            Expr::Arithmetic(operator, left, right) => {
+                let left = self.evaluate(left, locals)?;
+                let right = self.evaluate(right, locals)?;
+                arithmetic::apply(*operator, left, right)
+            }
+            Expr::Negate(value) => match self.evaluate(value, locals)? {
+                Value::Integer(value) => Ok(Value::Integer(-value)),
+                _ => Err(Exit::Fault("'-' expects an integer".to_owned())),
+            },
             Expr::Or(left, right) => match self.evaluate(left, locals)? {
                 Value::Boolean(true) => Ok(Value::Boolean(true)),
                 Value::Boolean(false) => self.evaluate_in(right, locals, tail),

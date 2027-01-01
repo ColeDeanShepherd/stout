@@ -36,7 +36,7 @@ impl<'a> Checker<'a> {
                 _ => arity("1 argument"),
             },
             Builtin::RandomInt => match args {
-                [Type::Integer | Type::Never, Type::Integer | Type::Never] => {
+                [low, high] if low.is_integer() && high.is_integer() => {
                     Self::require(Effect::Random, allowed)?;
                     Ok(Type::Integer)
                 }
