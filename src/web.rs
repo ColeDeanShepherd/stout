@@ -4,6 +4,12 @@ use crate::ast::Effect;
 use crate::random::Random;
 use crate::{checker, interpreter, parser};
 
+/// Returns the source of the interactive program's view function.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn view_source(source: &str) -> Result<String, String> {
+    parser::function_source(source, "view").map(str::to_owned)
+}
+
 /// Returns the HTML for the view that a program's `main` produces.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
 pub fn render(source: &str, seed: u64) -> Result<String, String> {

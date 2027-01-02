@@ -19,6 +19,25 @@ pub(crate) fn parse(source: &str) -> Result<Vec<(String, Expr)>, String> {
     .program()
 }
 
+pub(crate) fn function_source<'a>(source: &'a str, binding: &str) -> Result<&'a str, String> {
+    let mut parser = Parser { tokens: lexer::tokenize(source)?, position: 0 };
+    while *parser.current() != TokenKind::End {
+        let start = parser.tokens[parser.position].span.start.offset;
+        let name = parser.identifier("binding name")?;
+        parser.expect(TokenKind::Equals)?;
+        let value = parser.expression()?;
+        let end = parser.tokens[parser.position].span.end.offset;
+        parser.expect(TokenKind::Semicolon)?;
+        if name == binding {
+            return match value {
+                Expr::Function(_) => Ok(&source[start..end]),
+                _ => Err(format!("'{binding}' is not a function")),
+            };
+        }
+    }
+    Err(format!("missing '{binding}' binding"))
+}
+
 impl Parser {
     fn current(&self) -> &TokenKind {
         &self.tokens[self.position].kind

@@ -1,7 +1,21 @@
-use crate::{interactive, render, render_state, run, update_state};
+use crate::{interactive, render, render_state, run, update_state, view_source};
 
 const HELLO: &str = include_str!("../../examples/hello_web.stout");
 const TODO: &str = include_str!("../../examples/todo_web.stout");
+
+#[test]
+fn view_source_returns_the_complete_binding() {
+    let view = view_source(TODO).unwrap();
+    assert!(view.starts_with("view = fn (tasks: List<String>)"));
+    assert!(view.ends_with("};"));
+    assert!(view.contains("append(elements, column(row))"));
+    assert!(!view.contains("update = fn"));
+
+    let source = "other = \"é view = fn () -> x;\";\nview = fn () -> { text(\"; <tag>\") };";
+    assert_eq!(view_source(source).unwrap(), "view = fn () -> { text(\"; <tag>\") };");
+    assert!(view_source("view = \"not a function\";").is_err());
+    assert!(view_source("main = fn () -> text(\"hi\");").is_err());
+}
 
 #[test]
 fn interactive_todo_updates_and_renders_persisted_state() {

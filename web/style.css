@@ -26,3 +26,15 @@ label {
 button, input {
     font: inherit;
 }
+
+details {
+    margin-top: 1.5rem;
+}
+
+summary {
+    cursor: pointer;
+}
+
+pre {
+    overflow-x: auto;
+}

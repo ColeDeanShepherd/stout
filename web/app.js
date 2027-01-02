@@ -1,5 +1,5 @@
 // Loads the interpreter and shows the view that app.stout produces.
-import init, { interactive, render, render_state, update_state } from "./stout.js";
+import init, { interactive, render, render_state, update_state, view_source } from "./stout.js";
 
 const app = document.getElementById("app");
 const status = document.getElementById("status");
@@ -14,6 +14,8 @@ try {
         const key = `stout:state:${location.pathname}`;
         let state = localStorage.getItem(key) ?? "[]";
         app.innerHTML = render_state(source, state);
+        document.getElementById("view-source-code").textContent = view_source(source);
+        document.getElementById("view-source").hidden = false;
 
         function dispatch(action, value) {
             try {
