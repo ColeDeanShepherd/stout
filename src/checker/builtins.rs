@@ -57,6 +57,7 @@ impl<'a> Checker<'a> {
             Builtin::Append | Builtin::Get | Builtin::Remove | Builtin::Length => {
                 lists::builtin_call(builtin, args)
             }
+            Builtin::ReadLines | Builtin::WriteLines => Self::file_call(builtin, args, allowed),
             Builtin::StdIn | Builtin::StdOut => Err("value is not a function".to_owned()),
         }
     }

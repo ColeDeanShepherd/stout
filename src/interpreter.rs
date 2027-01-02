@@ -11,6 +11,7 @@ use value::{Locals, Value};
 mod arithmetic;
 mod builtins;
 mod evaluate;
+mod files;
 mod lists;
 mod loops;
 mod value;

@@ -7,16 +7,26 @@ pub(crate) enum Effect {
     ReadStdin,
     WriteStdout,
     Random,
+    ReadFile,
+    WriteFile,
 }
 
 impl Effect {
-    pub(crate) const ALL: [Effect; 3] = [Effect::ReadStdin, Effect::WriteStdout, Effect::Random];
+    pub(crate) const ALL: [Effect; 5] = [
+        Effect::ReadStdin,
+        Effect::WriteStdout,
+        Effect::Random,
+        Effect::ReadFile,
+        Effect::WriteFile,
+    ];
 
     pub(crate) fn name(self) -> &'static str {
         match self {
             Effect::ReadStdin => "read_stdin",
             Effect::WriteStdout => "write_stdout",
             Effect::Random => "random",
+            Effect::ReadFile => "read_file",
+            Effect::WriteFile => "write_file",
         }
     }
 }

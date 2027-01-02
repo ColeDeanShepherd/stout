@@ -1,4 +1,4 @@
-use super::{lists, Interpreter, Value};
+use super::{files, lists, Interpreter, Value};
 use crate::builtins::Builtin;
 use crate::integer;
 
@@ -28,6 +28,7 @@ impl Interpreter<'_> {
             (Builtin::Append | Builtin::Get | Builtin::Remove | Builtin::Length, args) => {
                 lists::call(builtin, args)
             }
+            (Builtin::ReadLines | Builtin::WriteLines, args) => files::call(builtin, args),
             _ => Err(format!("invalid arguments for {}", builtin.name())),
         }
     }

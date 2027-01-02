@@ -12,6 +12,7 @@ mod arithmetic;
 mod builtins;
 mod control_flow;
 mod expressions;
+mod files;
 mod functions;
 mod lists;
 mod narrowing;

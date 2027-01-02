@@ -1,14 +1,29 @@
+tasks_file = "todo.txt";
+
+load_tasks = fn () effects(read_file) ->
+    match try read_lines(tasks_file) {
+        some(tasks) -> ok(tasks),
+        none -> ok(MutableList<String>())
+    };
+
+save_tasks = fn (tasks: List<String>) effects(write_file, write_stdout) ->
+    match write_lines(tasks_file, tasks) {
+        ok(saved) -> ok(),
+        error(message) -> write_line(std_out, message)
+    };
+
 ask = fn (question: String) effects(read_stdin, write_stdout) -> {
     try write_line(std_out, question);
     read_line(std_in)
 };
 
-add_task = fn (tasks: MutableList<String>) effects(read_stdin, write_stdout) ->
+add_task = fn (tasks: MutableList<String>) effects(read_stdin, write_stdout, write_file) ->
     match try ask("Task:") {
         some(task) -> if task == "" {
             write_line(std_out, "A task cannot be empty")
         } else {
             append(tasks, task);
+            try save_tasks(tasks);
             write_line(std_out, "Added: {task}")
         },
         none -> ok()
@@ -25,11 +40,14 @@ list_tasks = fn (tasks: List<String>) effects(write_stdout) ->
         ok()
     };
 
-complete_task = fn (tasks: MutableList<String>) effects(read_stdin, write_stdout) ->
+complete_task = fn (tasks: MutableList<String>) effects(read_stdin, write_stdout, write_file) ->
     match try ask("Task number:") {
         some(text) -> match parse_int(text) {
             ok(number) -> match remove(tasks, number - 1) {
-                some(task) -> write_line(std_out, "Completed: {task}"),
+                some(task) -> {
+                    try save_tasks(tasks);
+                    write_line(std_out, "Completed: {task}")
+                },
                 none -> write_line(std_out, "There is no task with that number")
             },
             error(message) -> write_line(std_out, message)
@@ -37,8 +55,8 @@ complete_task = fn (tasks: MutableList<String>) effects(read_stdin, write_stdout
         none -> ok()
     };
 
-main = fn () effects(read_stdin, write_stdout) -> {
-    tasks = MutableList<String>();
+main = fn () effects(read_stdin, write_stdout, read_file, write_file) -> {
+    tasks = try load_tasks();
     loop {
         match try ask("Enter a command (add, list, done, quit):") {
             some(command) -> if command == "add" {
