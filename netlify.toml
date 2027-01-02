@@ -1,0 +1,3 @@
+[build]
+  command = "cargo install wasm-bindgen-cli --version '=0.2.132' --locked && web/build.sh"
+  publish = "dist"
