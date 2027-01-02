@@ -14,4 +14,4 @@ mod view;
 mod web;
 
 pub use interpreter::run;
-pub use web::{interactive, render, render_state, update_state, view_source};
+pub use web::{interactive, render, render_state, replace_view_source, update_state, view_source};

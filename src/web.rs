@@ -10,6 +10,19 @@ pub fn view_source(source: &str) -> Result<String, String> {
     parser::function_source(source, "view").map(str::to_owned)
 }
 
+/// Replaces only the view binding; the caller checks and renders the result.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn replace_view_source(source: &str, replacement: &str) -> Result<String, String> {
+    let bindings = parser::parse(replacement)?;
+    if !matches!(bindings.as_slice(), [(name, crate::ast::Expr::Function(_))] if name == "view") {
+        return Err("the editor must contain exactly one 'view' function binding".to_owned());
+    }
+    let range = parser::function_range(source, "view")?;
+    let mut result = source.to_owned();
+    result.replace_range(range, replacement);
+    Ok(result)
+}
+
 /// Returns the HTML for the view that a program's `main` produces.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
 pub fn render(source: &str, seed: u64) -> Result<String, String> {

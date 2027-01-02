@@ -12,8 +12,17 @@
     <main id="app"></main>
     <p id="status" role="alert"></p>
     <details id="view-source" hidden>
-        <summary>Show Stout view source</summary>
-        <pre><code id="view-source-code"></code></pre>
+        <summary>View and edit Stout source</summary>
+        <form id="view-editor">
+            <label for="view-source-code">View function</label>
+            <textarea id="view-source-code" spellcheck="false" rows="20"></textarea>
+            <div class="editor-buttons">
+                <button type="submit">Save</button>
+                <button type="button" id="view-cancel">Cancel</button>
+                <button type="button" id="view-revert">Revert to default</button>
+            </div>
+            <p id="view-error" role="alert"></p>
+        </form>
     </details>
     <noscript>This page needs JavaScript.</noscript>
 </body>

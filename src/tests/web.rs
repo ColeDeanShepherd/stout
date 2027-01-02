@@ -1,4 +1,4 @@
-use crate::{interactive, render, render_state, run, update_state, view_source};
+use crate::{interactive, render, render_state, replace_view_source, run, update_state, view_source};
 
 const HELLO: &str = include_str!("../../examples/hello_web.stout");
 const TODO: &str = include_str!("../../examples/todo_web.stout");
@@ -15,6 +15,24 @@ fn view_source_returns_the_complete_binding() {
     assert_eq!(view_source(source).unwrap(), "view = fn () -> { text(\"; <tag>\") };");
     assert!(view_source("view = \"not a function\";").is_err());
     assert!(view_source("main = fn () -> text(\"hi\");").is_err());
+}
+
+#[test]
+fn replaces_only_the_view_binding() {
+    let replacement = "view = fn (tasks: List<String>) -> text(\"Edited\");";
+    let source = replace_view_source(TODO, replacement).unwrap();
+    assert_eq!(view_source(&source).unwrap(), replacement);
+    assert!(source.contains("update = fn"));
+    assert!(render_state(&source, "[]").unwrap().contains("Edited"));
+    assert!(replace_view_source(TODO, "view = 3;").is_err());
+    assert!(replace_view_source(TODO, "other = fn () -> text(\"x\");").is_err());
+    assert!(replace_view_source(TODO, &(replacement.to_owned() + " extra = 1;")).is_err());
+    let invalid = replace_view_source(TODO, "view = fn (tasks: List<String>) -> text(1);").unwrap();
+    assert!(render_state(&invalid, "[]").is_err());
+
+    let original = "before = \"view = fn () -> text(1);\";\nview = fn () -> text(\"é\");";
+    let edited = replace_view_source(original, "view = fn () -> text(\"new\");").unwrap();
+    assert_eq!(edited, "before = \"view = fn () -> text(1);\";\nview = fn () -> text(\"new\");");
 }
 
 #[test]

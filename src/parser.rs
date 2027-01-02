@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::rc::Rc;
 
 use crate::ast::{Effect, Expr, Function, MatchArm, Parameter, Statement, TypeName, Variant};
@@ -20,6 +21,10 @@ pub(crate) fn parse(source: &str) -> Result<Vec<(String, Expr)>, String> {
 }
 
 pub(crate) fn function_source<'a>(source: &'a str, binding: &str) -> Result<&'a str, String> {
+    Ok(&source[function_range(source, binding)?])
+}
+
+pub(crate) fn function_range(source: &str, binding: &str) -> Result<Range<usize>, String> {
     let mut parser = Parser { tokens: lexer::tokenize(source)?, position: 0 };
     while *parser.current() != TokenKind::End {
         let start = parser.tokens[parser.position].span.start.offset;
@@ -30,7 +35,7 @@ pub(crate) fn function_source<'a>(source: &'a str, binding: &str) -> Result<&'a 
         parser.expect(TokenKind::Semicolon)?;
         if name == binding {
             return match value {
-                Expr::Function(_) => Ok(&source[start..end]),
+                Expr::Function(_) => Ok(start..end),
                 _ => Err(format!("'{binding}' is not a function")),
             };
         }

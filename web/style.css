@@ -23,7 +23,7 @@ label {
     gap: 0.25rem;
 }
 
-button, input {
+button, input, textarea {
     font: inherit;
 }
 
@@ -35,6 +35,22 @@ summary {
     cursor: pointer;
 }
 
-pre {
-    overflow-x: auto;
+#view-editor {
+    display: block;
+}
+
+#view-source-code {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    max-width: 70rem;
+    margin: 0.5rem 0;
+    font: 14px monospace;
+    resize: vertical;
+}
+
+.editor-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
 }
