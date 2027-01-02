@@ -10,10 +10,19 @@ pub fn render(source: &str, seed: u64) -> Result<String, String> {
     const NO_VIEW: &str = "a web program's 'main' must be a function returning a View";
 
     let bindings = parser::parse(source)?;
-    let main = checker::check(&bindings)?.filter(|main| main.returns_view).ok_or(NO_VIEW)?;
+    let main = checker::check(&bindings)?
+        .filter(|main| main.returns_view)
+        .ok_or(NO_VIEW)?;
     // A page has no terminal or file system.
-    if let Some(effect) = main.effects.iter().find(|effect| **effect != Effect::Random) {
-        return Err(format!("effect '{}' is not available on the web", effect.name()));
+    if let Some(effect) = main
+        .effects
+        .iter()
+        .find(|effect| **effect != Effect::Random)
+    {
+        return Err(format!(
+            "effect '{}' is not available on the web",
+            effect.name()
+        ));
     }
 
     let mut random = Random::seeded(seed);
@@ -24,4 +33,55 @@ pub fn render(source: &str, seed: u64) -> Result<String, String> {
         &mut |low, high| random.between(low, high),
     )?;
     Ok(view.ok_or(NO_VIEW)?.to_html())
+}
+
+/// Detects the state/update web protocol and checks it before any events run.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn interactive(source: &str) -> Result<bool, String> {
+    let bindings = parser::parse(source)?;
+    match bindings.iter().find(|(name, _)| name == "web_app") {
+        None => Ok(false),
+        Some((_, crate::ast::Expr::String(mode))) if mode == "state_update" => {
+            checker::check_interactive(&bindings)?;
+            Ok(true)
+        }
+        Some(_) => Err("web_app must be \"state_update\"".to_owned()),
+    }
+}
+
+fn checked_state(
+    source: &str,
+    state: &str,
+) -> Result<(Vec<(String, crate::ast::Expr)>, Vec<String>), String> {
+    let bindings = parser::parse(source)?;
+    if !matches!(
+        bindings.iter().find(|(name, _)| name == "web_app"),
+        Some((_, crate::ast::Expr::String(mode))) if mode == "state_update"
+    ) {
+        return Err("web_app must be \"state_update\"".to_owned());
+    }
+    checker::check_interactive(&bindings)?;
+    let state =
+        serde_json::from_str(state).map_err(|error| format!("invalid web state: {error}"))?;
+    Ok((bindings, state))
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn render_state(source: &str, state: &str) -> Result<String, String> {
+    let (bindings, state) = checked_state(source, state)?;
+    let (view, _) = interpreter::execute_web(bindings, state, None)?;
+    Ok(view.ok_or("view did not return a View")?.to_html())
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn update_state(
+    source: &str,
+    state: &str,
+    action: &str,
+    value: &str,
+) -> Result<String, String> {
+    let (bindings, state) = checked_state(source, state)?;
+    let (_, state) =
+        interpreter::execute_web(bindings, state, Some((action.to_owned(), value.to_owned())))?;
+    serde_json::to_string(&state).map_err(|error| format!("cannot encode web state: {error}"))
 }

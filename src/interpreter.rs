@@ -17,6 +17,32 @@ mod files;
 mod lists;
 mod loops;
 mod value;
+mod web;
+
+pub(crate) use web::execute_web;
+
+fn initialize<'a>(
+    bindings: Vec<(String, Expr)>,
+    stdin: &'a mut dyn BufRead,
+    stdout: &'a mut dyn Write,
+    random: &'a mut RandomSource<'a>,
+) -> Result<Interpreter<'a>, String> {
+    let mut interpreter = Interpreter {
+        globals: Builtin::ALL
+            .into_iter()
+            .map(|builtin| (builtin.name().to_owned(), Value::from(builtin)))
+            .collect(),
+        stdin,
+        stdout,
+        random,
+        break_is_tail: false,
+    };
+    for (name, expression) in bindings {
+        let value = interpreter.evaluate(&expression, &Locals::new())?;
+        interpreter.globals.insert(name, value);
+    }
+    Ok(interpreter)
+}
 
 /// Returns an integer in an inclusive, non-empty range.
 pub(crate) type RandomSource<'a> = dyn FnMut(&BigInt, &BigInt) -> BigInt + 'a;
@@ -32,7 +58,9 @@ struct Interpreter<'a> {
 
 pub fn run(source: &str, stdin: &mut dyn BufRead, stdout: &mut dyn Write) -> Result<(), String> {
     let mut random = Random::new();
-    run_with_random(source, stdin, stdout, &mut |low, high| random.between(low, high))
+    run_with_random(source, stdin, stdout, &mut |low, high| {
+        random.between(low, high)
+    })
 }
 
 pub(crate) fn run_with_random<'a>(
@@ -56,20 +84,7 @@ pub(crate) fn execute<'a>(
     stdout: &'a mut dyn Write,
     random: &'a mut RandomSource<'a>,
 ) -> Result<Option<View>, String> {
-    let mut interpreter = Interpreter {
-        globals: Builtin::ALL
-            .into_iter()
-            .map(|builtin| (builtin.name().to_owned(), Value::from(builtin)))
-            .collect(),
-        stdin,
-        stdout,
-        random,
-        break_is_tail: false,
-    };
-    for (name, expression) in bindings {
-        let value = interpreter.evaluate(&expression, &Locals::new())?;
-        interpreter.globals.insert(name, value);
-    }
+    let mut interpreter = initialize(bindings, stdin, stdout, random)?;
     let main = interpreter
         .globals
         .get("main")

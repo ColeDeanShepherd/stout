@@ -1,5 +1,5 @@
 use super::types::Type;
-use super::{lists, Checker};
+use super::{Checker, lists};
 use crate::ast::Effect;
 use crate::builtins::Builtin;
 
@@ -62,6 +62,23 @@ impl<'a> Checker<'a> {
                 [Type::String | Type::Never] => Ok(Type::View),
                 [_] => Err("text expects a string".to_owned()),
                 _ => arity("1 argument"),
+            },
+            Builtin::Column => match args {
+                [Type::List { element, .. }] if element.fits(&Type::View) => Ok(Type::View),
+                [_] => Err("column expects a list of views".to_owned()),
+                _ => arity("1 argument"),
+            },
+            Builtin::Button => match args {
+                [Type::String, Type::String, Type::String] => Ok(Type::View),
+                [_, _, _] => Err("button expects a label, action, and value as strings".to_owned()),
+                _ => arity("3 arguments"),
+            },
+            Builtin::TextEntry => match args {
+                [Type::String, Type::String, Type::String] => Ok(Type::View),
+                [_, _, _] => Err(
+                    "text_entry expects a label, button label, and action as strings".to_owned(),
+                ),
+                _ => arity("3 arguments"),
             },
             Builtin::StdIn | Builtin::StdOut => Err("value is not a function".to_owned()),
         }

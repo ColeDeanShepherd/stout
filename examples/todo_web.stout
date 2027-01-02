@@ -1,0 +1,41 @@
+web_app = "state_update";
+
+view = fn (tasks: List<String>) -> {
+    elements = MutableList<View>();
+    append(elements, text("Things to do"));
+    append(elements, text_entry("New task", "Add", "add"));
+    if length(tasks) == 0 {
+        append(elements, text("No tasks yet"))
+    } else {
+        for index, task in tasks {
+            row = MutableList<View>();
+            append(row, text(task));
+            append(row, button("Remove", "remove", "{index}"));
+            append(elements, column(row))
+        }
+    };
+    column(elements)
+};
+
+update = fn (tasks: MutableList<String>, action: String, value: String) -> {
+    if action == "add" {
+        if value == "" {
+            tasks
+        } else {
+            append(tasks, value);
+            tasks
+        }
+    } else if action == "remove" {
+        match parse_int(value) {
+            ok(index) -> {
+                remove(tasks, index);
+                tasks
+            },
+            error(message) -> tasks
+        }
+    } else {
+        tasks
+    }
+};
+
+main = fn () -> view(MutableList<String>());

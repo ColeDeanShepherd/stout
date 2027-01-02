@@ -11,3 +11,18 @@ p {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+
+form {
+    display: flex;
+    gap: 0.5rem;
+    align-items: end;
+}
+
+label {
+    display: grid;
+    gap: 0.25rem;
+}
+
+button, input {
+    font: inherit;
+}

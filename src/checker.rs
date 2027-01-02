@@ -47,6 +47,14 @@ pub(crate) struct Main {
 
 /// Checks a program, describing `main` if it is a function.
 pub(crate) fn check(bindings: &[(String, Expr)]) -> Result<Option<Main>, String> {
+    check_program(bindings, false)
+}
+
+pub(crate) fn check_interactive(bindings: &[(String, Expr)]) -> Result<(), String> {
+    check_program(bindings, true).map(|_| ())
+}
+
+fn check_program(bindings: &[(String, Expr)], interactive: bool) -> Result<Option<Main>, String> {
     let mut checker = Checker {
         globals: HashMap::new(),
         global_types: Builtin::ALL
@@ -78,10 +86,64 @@ pub(crate) fn check(bindings: &[(String, Expr)]) -> Result<Option<Main>, String>
     while let Some((function, locals)) = checker.pending.pop() {
         checker.function(function, &locals)?;
     }
+    if interactive {
+        checker.web_functions()?;
+    }
     checker.main()
 }
 
 impl<'a> Checker<'a> {
+    fn web_functions(&mut self) -> Result<(), String> {
+        let list = Type::List {
+            element: Box::new(Type::String),
+            mutable: true,
+        };
+        for (name, args, expected) in [
+            ("view", vec![list.clone()], Type::View),
+            (
+                "update",
+                vec![list.clone(), Type::String, Type::String],
+                list,
+            ),
+        ] {
+            let Some(Type::Function { function, locals }) = self.global_types.get(name).cloned()
+            else {
+                return Err(format!(
+                    "interactive web programs require a '{name}' function"
+                ));
+            };
+            if !function.effects.is_empty() {
+                return Err(format!("interactive web function '{name}' must be pure"));
+            }
+            if name == "view"
+                && !matches!(
+                    function.parameters.first().map(|p| &p.type_name),
+                    Some(crate::ast::TypeName::List(element)) if matches!(element.as_ref(), crate::ast::TypeName::String)
+                )
+            {
+                return Err("interactive web function 'view' must accept List<String>".to_owned());
+            }
+            if function.parameters.len() != args.len()
+                || !function
+                    .parameters
+                    .iter()
+                    .zip(&args)
+                    .all(|(param, arg)| arg.fits(&Type::from(&param.type_name)))
+            {
+                return Err(format!(
+                    "interactive web function '{name}' has an invalid signature"
+                ));
+            }
+            let result = self.function(function, &locals)?;
+            if !result.fits(&expected) {
+                return Err(format!(
+                    "interactive web function '{name}' has an invalid return type"
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn main(&mut self) -> Result<Option<Main>, String> {
         let Some(Type::Function { function, locals }) = self.global_types.get("main").cloned()
         else {
@@ -96,7 +158,10 @@ impl<'a> Checker<'a> {
             Type::Result(success) => matches!(**success, Type::View),
             _ => false,
         };
-        Ok(Some(Main { effects: function.effects.clone(), returns_view }))
+        Ok(Some(Main {
+            effects: function.effects.clone(),
+            returns_view,
+        }))
     }
 
     fn global(&mut self, name: &'a str) -> Result<Type<'a>, String> {
@@ -126,7 +191,9 @@ impl<'a> Checker<'a> {
         }
         // Shared mutable state would let any function change it without declaring so.
         if found.can_mutate() {
-            return Err(format!("top-level binding '{name}' cannot hold a mutable list"));
+            return Err(format!(
+                "top-level binding '{name}' cannot hold a mutable list"
+            ));
         }
         self.resolving.remove(name);
         self.global_types.insert(name, found.clone());

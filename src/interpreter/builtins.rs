@@ -1,14 +1,22 @@
-use super::{files, lists, Interpreter, Value};
+use super::{Interpreter, Value, files, lists};
 use crate::builtins::Builtin;
 use crate::integer;
 use crate::view::View;
 
 impl Interpreter<'_> {
-    pub(super) fn builtin_call(&mut self, builtin: Builtin, args: Vec<Value>) -> Result<Value, String> {
+    pub(super) fn builtin_call(
+        &mut self,
+        builtin: Builtin,
+        args: Vec<Value>,
+    ) -> Result<Value, String> {
         match (builtin, args.as_slice()) {
-            (Builtin::ReadLine, [Value::StdIn]) => Ok(Value::Result(self.read_line().map(|line| {
-                Box::new(Value::Option(line.map(|line| Box::new(Value::String(line)))))
-            }))),
+            (Builtin::ReadLine, [Value::StdIn]) => {
+                Ok(Value::Result(self.read_line().map(|line| {
+                    Box::new(Value::Option(
+                        line.map(|line| Box::new(Value::String(line))),
+                    ))
+                })))
+            }
             (Builtin::WriteLine, [Value::StdOut, Value::String(text)]) => Ok(Value::Result(
                 self.write_line(text).map(|()| Box::new(Value::Nothing)),
             )),
@@ -31,6 +39,41 @@ impl Interpreter<'_> {
             }
             (Builtin::ReadLines | Builtin::WriteLines, args) => files::call(builtin, args),
             (Builtin::Text, [Value::String(text)]) => Ok(Value::View(View::Text(text.clone()))),
+            (Builtin::Column, [Value::List(views)]) => {
+                let views = views
+                    .borrow()
+                    .iter()
+                    .map(|value| match value {
+                        Value::View(view) => Ok(view.clone()),
+                        _ => Err("column expects a list of views".to_owned()),
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(Value::View(View::Column(views)))
+            }
+            (
+                Builtin::Button,
+                [
+                    Value::String(label),
+                    Value::String(action),
+                    Value::String(value),
+                ],
+            ) => Ok(Value::View(View::Button {
+                label: label.clone(),
+                action: action.clone(),
+                value: value.clone(),
+            })),
+            (
+                Builtin::TextEntry,
+                [
+                    Value::String(label),
+                    Value::String(button),
+                    Value::String(action),
+                ],
+            ) => Ok(Value::View(View::TextEntry {
+                label: label.clone(),
+                button: button.clone(),
+                action: action.clone(),
+            })),
             _ => Err(format!("invalid arguments for {}", builtin.name())),
         }
     }

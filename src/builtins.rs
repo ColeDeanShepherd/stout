@@ -16,10 +16,13 @@ pub(crate) enum Builtin {
     ReadLines,
     WriteLines,
     Text,
+    Column,
+    Button,
+    TextEntry,
 }
 
 impl Builtin {
-    pub(crate) const ALL: [Builtin; 15] = [
+    pub(crate) const ALL: [Builtin; 18] = [
         Builtin::StdIn,
         Builtin::StdOut,
         Builtin::ReadLine,
@@ -35,6 +38,9 @@ impl Builtin {
         Builtin::ReadLines,
         Builtin::WriteLines,
         Builtin::Text,
+        Builtin::Column,
+        Builtin::Button,
+        Builtin::TextEntry,
     ];
 
     pub(crate) fn name(self) -> &'static str {
@@ -54,6 +60,9 @@ impl Builtin {
             Builtin::ReadLines => "read_lines",
             Builtin::WriteLines => "write_lines",
             Builtin::Text => "text",
+            Builtin::Column => "column",
+            Builtin::Button => "button",
+            Builtin::TextEntry => "text_entry",
         }
     }
 }
