@@ -163,6 +163,7 @@ impl Parser {
             "String" => Ok(TypeName::String),
             "Bool" => Ok(TypeName::Bool),
             "Nothing" => Ok(TypeName::Nothing),
+            "View" => Ok(TypeName::View),
             "Result" => Ok(TypeName::Result(Box::new(self.type_argument()?))),
             "Option" => Ok(TypeName::Option(Box::new(self.type_argument()?))),
             "List" => Ok(TypeName::List(Box::new(self.element_type()?))),

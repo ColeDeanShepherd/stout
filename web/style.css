@@ -1,0 +1,13 @@
+:root {
+    color-scheme: light dark;
+}
+
+body {
+    margin: 16px;
+    font: 16px system-ui, sans-serif;
+}
+
+p {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

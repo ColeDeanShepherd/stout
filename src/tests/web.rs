@@ -1,0 +1,31 @@
+use crate::{render, run};
+
+const HELLO: &str = include_str!("../../examples/hello_web.stout");
+
+#[test]
+fn renders_the_view_that_main_returns() {
+    assert_eq!(render(HELLO, 0), Ok("<p>Hello, world!</p>".to_owned()));
+    let source = r#"main = fn () effects(random) -> {
+        number = random_int(7, 7);
+        text("{number}")
+    };"#;
+    assert_eq!(render(source, 0), Ok("<p>7</p>".to_owned()));
+    let source = r#"main = fn () -> { n = try parse_int("x"); ok(text("{n}")) };"#;
+    assert!(render(source, 0).unwrap_err().contains("not a valid whole number"));
+}
+
+#[test]
+fn rejects_what_a_page_cannot_do() {
+    for (source, expected) in [
+        (r#"main = fn () effects(write_stdout) -> text("a");"#, "'write_stdout' is not available"),
+        (r#"main = fn () -> "a";"#, "returning a View"),
+        (r#"view = text("a");"#, "returning a View"),
+        ("main = fn () -> text(1);", "text expects a string"),
+    ] {
+        let error = render(source, 0).unwrap_err();
+        assert!(error.contains(expected), "{source}: {error}");
+    }
+
+    let error = run(HELLO, &mut std::io::empty(), &mut Vec::new()).unwrap_err();
+    assert!(error.contains("only the web build"), "{error}");
+}

@@ -100,6 +100,7 @@ pub(crate) enum TypeName {
     String,
     Bool,
     Nothing,
+    View,
     Result(Box<TypeName>),
     Option(Box<TypeName>),
     /// A view of a list that cannot change it.

@@ -3,8 +3,10 @@ use std::io::{BufRead, Write};
 
 use num_bigint::BigInt;
 
+use crate::ast::Expr;
 use crate::builtins::Builtin;
 use crate::random::Random;
+use crate::view::View;
 use crate::{checker, parser};
 use value::{Locals, Value};
 
@@ -28,7 +30,7 @@ struct Interpreter<'a> {
     break_is_tail: bool,
 }
 
-pub(crate) fn run(source: &str, stdin: &mut dyn BufRead, stdout: &mut dyn Write) -> Result<(), String> {
+pub fn run(source: &str, stdin: &mut dyn BufRead, stdout: &mut dyn Write) -> Result<(), String> {
     let mut random = Random::new();
     run_with_random(source, stdin, stdout, &mut |low, high| random.between(low, high))
 }
@@ -41,6 +43,19 @@ pub(crate) fn run_with_random<'a>(
 ) -> Result<(), String> {
     let bindings = parser::parse(source)?;
     checker::check(&bindings)?;
+    match execute(bindings, stdin, stdout, random)? {
+        Some(_) => Err("'main' returns a view, which only the web build can show".to_owned()),
+        None => Ok(()),
+    }
+}
+
+/// Runs a program that has been checked, returning the view `main` produced, if any.
+pub(crate) fn execute<'a>(
+    bindings: Vec<(String, Expr)>,
+    stdin: &'a mut dyn BufRead,
+    stdout: &'a mut dyn Write,
+    random: &'a mut RandomSource<'a>,
+) -> Result<Option<View>, String> {
     let mut interpreter = Interpreter {
         globals: Builtin::ALL
             .into_iter()
@@ -62,6 +77,11 @@ pub(crate) fn run_with_random<'a>(
         .ok_or_else(|| "missing 'main' binding".to_owned())?;
     match interpreter.call(main, Vec::new())? {
         Value::Result(Err(error)) => Err(error),
-        _ => Ok(()),
+        Value::View(view) => Ok(Some(view)),
+        Value::Result(Ok(value)) => match *value {
+            Value::View(view) => Ok(Some(view)),
+            _ => Ok(None),
+        },
+        _ => Ok(None),
     }
 }

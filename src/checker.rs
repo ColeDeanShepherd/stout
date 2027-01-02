@@ -39,7 +39,14 @@ struct Checker<'a> {
     loops: Vec<Option<Type<'a>>>,
 }
 
-pub(crate) fn check(bindings: &[(String, Expr)]) -> Result<(), String> {
+/// What `main` needs and produces.
+pub(crate) struct Main {
+    pub(crate) effects: Vec<Effect>,
+    pub(crate) returns_view: bool,
+}
+
+/// Checks a program, describing `main` if it is a function.
+pub(crate) fn check(bindings: &[(String, Expr)]) -> Result<Option<Main>, String> {
     let mut checker = Checker {
         globals: HashMap::new(),
         global_types: Builtin::ALL
@@ -71,10 +78,27 @@ pub(crate) fn check(bindings: &[(String, Expr)]) -> Result<(), String> {
     while let Some((function, locals)) = checker.pending.pop() {
         checker.function(function, &locals)?;
     }
-    Ok(())
+    checker.main()
 }
 
 impl<'a> Checker<'a> {
+    fn main(&mut self) -> Result<Option<Main>, String> {
+        let Some(Type::Function { function, locals }) = self.global_types.get("main").cloned()
+        else {
+            return Ok(None);
+        };
+        let result = match &function.return_type {
+            Some(declared) => Type::from(declared),
+            None => self.function(function, &locals)?,
+        };
+        let returns_view = match &result {
+            Type::View => true,
+            Type::Result(success) => matches!(**success, Type::View),
+            _ => false,
+        };
+        Ok(Some(Main { effects: function.effects.clone(), returns_view }))
+    }
+
     fn global(&mut self, name: &'a str) -> Result<Type<'a>, String> {
         if let Some(found) = self.global_types.get(name) {
             return Ok(found.clone());

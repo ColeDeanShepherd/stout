@@ -58,6 +58,11 @@ impl<'a> Checker<'a> {
                 lists::builtin_call(builtin, args)
             }
             Builtin::ReadLines | Builtin::WriteLines => Self::file_call(builtin, args, allowed),
+            Builtin::Text => match args {
+                [Type::String | Type::Never] => Ok(Type::View),
+                [_] => Err("text expects a string".to_owned()),
+                _ => arity("1 argument"),
+            },
             Builtin::StdIn | Builtin::StdOut => Err("value is not a function".to_owned()),
         }
     }

@@ -1,14 +1,3 @@
-mod ast;
-mod builtins;
-mod checker;
-mod integer;
-mod interpreter;
-mod lexer;
-mod parser;
-mod random;
-#[cfg(test)]
-mod tests;
-
 use std::env;
 use std::fs;
 use std::io;
@@ -33,7 +22,7 @@ fn main() -> ExitCode {
     };
     let mut stdin = io::stdin().lock();
     let mut stdout = io::stdout().lock();
-    if let Err(error) = interpreter::run(&source, &mut stdin, &mut stdout) {
+    if let Err(error) = stout::run(&source, &mut stdin, &mut stdout) {
         eprintln!("error: {error}");
         return ExitCode::FAILURE;
     }

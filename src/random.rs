@@ -3,11 +3,15 @@ use std::hash::{BuildHasher, Hasher};
 
 use num_bigint::{BigInt, BigUint};
 
-/// SplitMix64, seeded from the standard library's per-process hashing keys.
-/// Suitable for games, not for cryptography.
+/// SplitMix64. Suitable for games, not for cryptography.
+/// `new` seeds it from the standard library's per-process hashing keys.
 pub(crate) struct Random(u64);
 
 impl Random {
+    pub(crate) fn seeded(seed: u64) -> Self {
+        Random(seed)
+    }
+
     pub(crate) fn new() -> Self {
         Random(RandomState::new().build_hasher().finish())
     }

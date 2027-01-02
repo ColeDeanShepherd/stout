@@ -1,6 +1,7 @@
 use super::{files, lists, Interpreter, Value};
 use crate::builtins::Builtin;
 use crate::integer;
+use crate::view::View;
 
 impl Interpreter<'_> {
     pub(super) fn builtin_call(&mut self, builtin: Builtin, args: Vec<Value>) -> Result<Value, String> {
@@ -29,6 +30,7 @@ impl Interpreter<'_> {
                 lists::call(builtin, args)
             }
             (Builtin::ReadLines | Builtin::WriteLines, args) => files::call(builtin, args),
+            (Builtin::Text, [Value::String(text)]) => Ok(Value::View(View::Text(text.clone()))),
             _ => Err(format!("invalid arguments for {}", builtin.name())),
         }
     }

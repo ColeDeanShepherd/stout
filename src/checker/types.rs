@@ -22,6 +22,8 @@ pub(super) enum Type<'a> {
     Nothing,
     StdIn,
     StdOut,
+    /// Something that can be shown in a window.
+    View,
     Result(Box<Type<'a>>),
     Option(Box<Type<'a>>),
     List { element: Box<Type<'a>>, mutable: bool },
@@ -67,6 +69,7 @@ impl<'a> From<&TypeName> for Type<'a> {
             TypeName::String => Type::String,
             TypeName::Bool => Type::Boolean,
             TypeName::Nothing => Type::Nothing,
+            TypeName::View => Type::View,
             TypeName::Result(success) => Type::Result(Box::new(Type::from(success.as_ref()))),
             TypeName::Option(value) => Type::Option(Box::new(Type::from(value.as_ref()))),
             TypeName::List(element) => {
@@ -96,7 +99,8 @@ impl<'a> Type<'a> {
             | (Type::NonZero, Type::NonZero)
             | (Type::String, Type::String)
             | (Type::Boolean, Type::Boolean)
-            | (Type::Nothing, Type::Nothing) => true,
+            | (Type::Nothing, Type::Nothing)
+            | (Type::View, Type::View) => true,
             (Type::Result(found), Type::Result(expected))
             | (Type::Option(found), Type::Option(expected)) => found.fits(expected),
             // Anything could be appended to a mutable list, so its element type must match.
@@ -134,6 +138,7 @@ impl<'a> Type<'a> {
             (Type::Nothing, Type::Nothing) => Some(Type::Nothing),
             (Type::StdIn, Type::StdIn) => Some(Type::StdIn),
             (Type::StdOut, Type::StdOut) => Some(Type::StdOut),
+            (Type::View, Type::View) => Some(Type::View),
             (Type::Result(left), Type::Result(right)) => {
                 Some(Type::Result(Box::new(left.merge(*right)?)))
             }

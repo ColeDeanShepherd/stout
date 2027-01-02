@@ -6,6 +6,7 @@ use num_bigint::BigInt;
 
 use crate::ast::Function;
 use crate::builtins::Builtin;
+use crate::view::View;
 
 pub(super) type Locals = HashMap<String, Value>;
 
@@ -20,6 +21,7 @@ pub(super) enum Value {
     Nothing,
     StdIn,
     StdOut,
+    View(View),
     Result(Result<Box<Value>, String>),
     Option(Option<Box<Value>>),
     List(List),
